@@ -53,19 +53,173 @@ async function refresh() {
 }
 async function patch(p, v) { const r = ok(await sb.from('places').update(v).eq('id', p.id).select()); if (!r.length) throw Error('not saved'); Object.assign(p, r[0]); draw() }
 
-async function wikiGet(lang, title) {
-  if (!title) return null;
-  const k = lang + ':' + title; if (wiki.has(k)) return wiki.get(k);
-  let v = null;
-  try {
-    const r = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`, lang === 'zh' ? { headers: { 'Accept-Language': 'zh-cn' } } : {});
-    if (r.ok) { const j = await r.json(); v = { text: j.extract || '', img: j.thumbnail?.source || '', link: j.content_urls?.mobile?.page || '' } }
-  } catch { return null }
-  wiki.set(k, v); return v;
+/* Wikipedia: many titles per request, remembered on this phone for 30 days */
+let wikiStop = 0;
+try { const c = JSON.parse(keep.get('wiki3') || '{}'), old = Date.now() - 2592e6; for (const [k, v] of Object.entries(c)) if (v.t > old) wiki.set(k, v) } catch {}
+let wt; const wikiKeep = () => { clearTimeout(wt); wt = setTimeout(() => keep.set('wiki3', JSON.stringify(Object.fromEntries([...wiki].slice(-700)))), 800) };
+const get = async u => { const r = await fetch(u); if (r.status === 429) { wikiStop = Date.now() + 12e4; throw Error('busy') } if (!r.ok) throw Error(r.status); return r.json() };
+const api = (lang, q) => `https://${lang}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*', ...(lang === 'zh' ? { variant: 'zh-cn' } : {}), ...q });
+const PAGE = lang => ({ prop: 'extracts|pageimages|coordinates|langlinks|pageprops|info', exintro: 1, explaintext: 1, exsentences: 2, exlimit: 20, piprop: 'thumbnail', pithumbsize: 500, pilimit: 20, colimit: 20, lllang: lang === 'zh' ? 'en' : 'zh', lllimit: 20, ppprop: 'disambiguation', inprop: 'varianttitles' });
+const pack = (lang, g) => g.missing || g.invalid || g.pageprops?.disambiguation !== undefined ? { t: Date.now(), none: 1 } : {
+  t: Date.now(), title: g.title, name: (lang === 'zh' && g.varianttitles?.['zh-cn']) || g.title, text: (g.extract || '').trim(), img: g.thumbnail?.source || '', other: g.langlinks?.[0]?.title || '',
+  lat: g.coordinates?.[0]?.lat ?? null, lng: g.coordinates?.[0]?.lon ?? null, link: `https://${lang}.m.wikipedia.org/wiki/${encodeURIComponent(g.title.replace(/ /g, '_'))}` };
+async function pages(lang, titles) {
+  const need = [...new Set(titles.filter(t => t && !/[|#<>\[\]{}]/.test(t) && !wiki.has(lang + ':' + t)))];
+  for (let i = 0; i < need.length; i += 20) {
+    if (Date.now() < wikiStop) throw Error('busy');
+    const part = need.slice(i, i + 20), q = (await get(api(lang, { ...PAGE(lang), redirects: 1, ...(lang === 'zh' ? { converttitles: 1 } : {}), titles: part.join('|') }))).query || {};
+    const step = {}; for (const k of ['normalized', 'converted', 'redirects']) for (const m of q[k] || []) step[m.from] = m.to;
+    const by = new Map((q.pages || []).map(g => [g.title, g]));
+    for (const t of part) { let x = t; for (let n = 0; n < 6 && !by.has(x) && step[x]; n++) x = step[x]; const g = by.get(x); wiki.set(lang + ':' + t, g ? pack(lang, g) : { t: Date.now(), none: 1 }) }
+  }
+  if (need.length) wikiKeep();
 }
-const wk = p => ({ zh: wiki.get('zh:' + p.wiki_zh) || null, en: wiki.get('en:' + p.wiki_en) || null });
-const wimg = p => { const w = wk(p), u = w.en?.img || w.zh?.img || ''; return u.startsWith('https://') ? u : '' };
-async function wikiAll() { for (const p of places) if ((p.wiki_zh && !wiki.has('zh:' + p.wiki_zh)) || (p.wiki_en && !wiki.has('en:' + p.wiki_en))) { await Promise.all([wikiGet('zh', p.wiki_zh), wikiGet('en', p.wiki_en)]); if (cur === p.id && mode === 'card') card(); if (tab === 'list') list() } }
+const W = (lang, t) => { const w = t && wiki.get(lang + ':' + t); return w && !w.none ? w : null };
+const wk = p => ({ zh: W('zh', p.wiki_zh), en: W('en', p.wiki_en) });
+const https = u => u && u.startsWith('https://') ? u : '';
+const wimg = p => { const w = wk(p); return https(w.en?.img) || https(w.zh?.img) };
+let filling = false;
+async function wikiAll() {                                                // photos and descriptions fill themselves in
+  if (filling || Date.now() < wikiStop) return;
+  const z = places.map(p => p.wiki_zh).filter(t => t && !wiki.has('zh:' + t)), e = places.map(p => p.wiki_en).filter(t => t && !wiki.has('en:' + t));
+  if (!z.length && !e.length) return;
+  filling = true; try { await pages('zh', z); await pages('en', e) } catch (x) { console.warn(x) } filling = false;
+  if (mode === 'card') card(); list();
+}
+
+/* ---------- finding places by name ---------- */
+const cjk = s => /[\u3400-\u9fff]/.test(s || '');
+const km = (a, b, c, d) => { const q = Math.PI / 180, x = (d - b) * q * Math.cos((a + c) / 2 * q), y = (c - a) * q; return 6371 * Math.hypot(x, y) };
+let last = 0;
+async function osm(q, n = 6) {                                            // OpenStreetMap search, at most one a second
+  const wait = last + 1100 - Date.now(); last = Math.max(Date.now(), last + 1100); if (wait > 0) await new Promise(y => setTimeout(y, wait));
+  return get('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: n, namedetails: 1, extratags: 1, 'accept-language': zh ? 'zh-Hans,zh,en' : 'en' }));
+}
+async function links(x) {                                                 // map result -> Wikipedia page names
+  x = x || {};
+  if (/^Q\d+$/.test(x.wikidata || '')) { const s = (await get(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${x.wikidata}&props=sitelinks&sitefilter=enwiki|zhwiki&format=json&origin=*`)).entities?.[x.wikidata]?.sitelinks || {}; return { wiki_en: s.enwiki?.title || '', wiki_zh: s.zhwiki?.title || '' } }
+  const o = { wiki_zh: '', wiki_en: '' }; if (/^(en|zh):/.test(x.wikipedia || '')) o['wiki_' + x.wikipedia.slice(0, 2)] = x.wikipedia.slice(3); return o;
+}
+const PROV = /^(中国|黑龙江|内蒙古?|北京|天津|上海|重庆|河北|山西|辽宁|吉林|江苏|浙江|安徽|安微|福建|江西|山东|河南|湖北|湖南|广东|广西|海南|四川|贵州|云南|西藏|陕西|甘肃|青海|宁夏|新疆|台湾|新加坡|马来西亚|印尼|日本|泰国|韩国)省?(?=.{2,})/;
+const tries = n => { const b = cjk(n) ? n.replace(PROV, '').trim() : ''; return b && b !== n ? [n, b] : [n] };
+async function lookup(names, tick = () => {}) {                           // names -> places with spot, photo and text
+  const out = names.map(n => ({ q: n, name_zh: '', name_en: '', wiki_zh: '', wiki_en: '', lat: null, lng: null }));
+  try {
+    await pages('zh', names.filter(cjk).flatMap(tries)); await pages('en', names.filter(n => !cjk(n)));
+    for (const o of out) for (const t of tries(o.q)) {
+      const l = cjk(o.q) ? 'zh' : 'en', w = W(l, t); if (!w || o['wiki_' + l]) continue;
+      o['wiki_' + l] = w.title; o['name_' + l] = l === 'zh' ? t : w.title; o.lat = w.lat; o.lng = w.lng; wiki.set(l + ':' + w.title, w);
+      const m = l === 'zh' ? 'en' : 'zh'; o['wiki_' + m] = w.other;
+    }
+    await pages('zh', out.map(o => o.wiki_zh)); await pages('en', out.map(o => o.wiki_en));
+    for (const o of out) { const z = W('zh', o.wiki_zh), e = W('en', o.wiki_en); if (o.lat == null) { const g = [z, e].find(w => w?.lat != null); if (g) { o.lat = g.lat; o.lng = g.lng } } o.name_zh ||= z?.name || ''; o.name_en ||= e?.name || '' }
+  } catch (x) { console.warn(x) }
+  let n = 0; const left = out.filter(o => o.lat == null);
+  for (const o of left) {
+    tick(++n, left.length);
+    try {
+      const h = (await osm(o.q, 1))[0]; if (!h) continue;
+      const d = h.namedetails || {}; o.lat = +h.lat; o.lng = +h.lon;
+      if (!o.wiki_zh && !o.wiki_en) {
+        Object.assign(o, await links(h.extratags).catch(() => ({}))); await pages('zh', [o.wiki_zh]).catch(() => {}); await pages('en', [o.wiki_en]).catch(() => {});
+        o.name_zh = cjk(o.q) ? tries(o.q).at(-1) : d['name:zh-Hans'] || d['name:zh'] || W('zh', o.wiki_zh)?.name || ''; o.name_en = cjk(o.q) ? d['name:en'] || W('en', o.wiki_en)?.name || '' : o.q;
+      }
+    } catch (x) { console.warn(x) }
+  }
+  for (const o of out) if (!o.name_zh && !o.name_en) o[cjk(o.q) ? 'name_zh' : 'name_en'] = o.q;
+  return out;
+}
+const onMap = o => places.find(p => (o.wiki_zh && p.wiki_zh === o.wiki_zh) || (o.wiki_en && p.wiki_en === o.wiki_en) || (o.name_zh && p.name_zh === o.name_zh) || (o.name_en && p.name_en.toLowerCase() === o.name_en.toLowerCase()));
+const fresh = (o, kind, by, v = {}) => ({ name_zh: o.name_zh, name_en: o.name_en, wiki_zh: o.wiki_zh, wiki_en: o.wiki_en, lat: o.lat, lng: o.lng, kind, added_by: by, liked_a: kind === 'like' && by === 'a', liked_b: kind === 'like' && by === 'b', ...v });
+
+/* ---------- nearby ideas: sights and food ---------- */
+const ideas = new Map();
+const DULL = /站$|车厂|[中小]学|学院|大学|学校|医院|大[厦廈]|酒店|电信|電信|能源|公司|集团|银行|銀行|[领領]事[馆館]|大使[馆館]|机场$|機場$|理事会|高速|隧道|地铁|地鐵|选区|選區|街道$|社区|监狱|工业|事件|空难|火灾|地震|线$|線$|航空|电视|電視|广播|法院|警察|派出所/;
+const item = (s, food) => { const [a, b, t, c] = s.split('|'), [lat, lng] = (c || '').split(',').map(Number); return { name_zh: a, name_en: b, wiki_zh: food && t === '' ? '' : t || a, wiki_en: '', lat: c ? lat : null, lng: c ? lng : null } };
+const guide = p => (window.OURMAP_GUIDE || []).filter(g => km(p.lat, p.lng, g[1], g[2]) < g[3]).sort((a, b) => a[3] - b[3])[0];
+async function findIdeas(p) {
+  if (ideas.has(p.id)) return; const v = { see: [], eat: [], busy: true }; ideas.set(p.id, v);
+  const g = guide(p), same = o => o.name_zh === p.name_zh || (p.wiki_zh && o.wiki_zh === p.wiki_zh);
+  if (g) { v.see = g[4].split(';').map(x => item(x)).filter(o => !same(o)); v.eat = g[5].split(';').map(x => item(x, true)) }
+  try {
+    await pages('zh', [...v.see, ...v.eat].map(o => o.wiki_zh));
+    if (!g || g[3] < 150) {                                               // add well-known places within 10 km
+      const q = (await get(api('zh', { generator: 'geosearch', ggscoord: p.lat + '|' + p.lng, ggsradius: 10000, ggslimit: 50, prop: 'pageimages|langlinks', piprop: 'name', pilimit: 50, lllimit: 500 }))).query;
+      const top = (q?.pages || []).filter(x => x.pageimage && !DULL.test(x.title) && !/\.svg$/i.test(x.pageimage)).sort((a, b) => (b.langlinks?.length || 0) - (a.langlinks?.length || 0)).slice(0, 10).map(x => x.title);
+      await pages('zh', top);
+      const have = new Set(v.see.flatMap(o => [o.name_zh, W('zh', o.wiki_zh)?.title]));
+      for (const t of top) { const w = W('zh', t); if (!w || v.see.length >= 8 || have.has(w.title) || have.has(w.name) || DULL.test(w.name) || p.wiki_zh === t || w.name === p.name_zh) continue; v.see.push({ name_zh: w.name, name_en: w.other, wiki_zh: w.title, wiki_en: w.other, lat: w.lat, lng: w.lng }) }
+    }
+  } catch (x) { console.warn(x); v.later = true }
+  v.busy = false; if (v.later) setTimeout(() => ideas.delete(p.id), 12e4);
+  if (cur === p.id && mode === 'card') card();
+}
+const idea = (o, i, food) => {
+  const w = W('zh', o.wiki_zh), u = https(w?.img), en = o.name_en || w?.other || '', has = !food && onMap({ ...o, wiki_zh: w?.title || o.wiki_zh });
+  const pic = u ? `<img src="${esc(u)}" alt="" loading="lazy">` : `<span class="nopic" aria-hidden="true">${food ? '<svg viewBox="0 0 24 24"><path d="M3 11h18a9 9 0 0 1-5 8v1H8v-1a9 9 0 0 1-5-8zM8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M3 19l6-10 4 6 2-3 6 7z"/></svg>'}</span>`;
+  const inner = `${pic}<b>${esc(T(o.name_zh, en || o.name_zh))}</b><small>${esc(T(en, o.name_zh))}</small>${zh && w?.text ? `<em>${esc(w.text)}</em>` : ''}`;
+  return `<div class="idea">${w ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${inner}</a>` : `<div>${inner}</div>`}${food ? '' : has ? '<span class="has">✓ 已在地图上<small>On our map</small></span>' : `<button data-want="${i}">＋ 想一起去<small>Go together</small></button>`}</div>`;
+};
+function near(p) {
+  const v = ideas.get(p.id); if (!v) { findIdeas(p); return near(p) }
+  const eatUrl = inCN(p) ? `https://uri.amap.com/search?keyword=${encodeURIComponent('美食')}&center=${p.lng},${p.lat}` : `https://www.google.com/maps/search/restaurants/@${p.lat},${p.lng},14z`;
+  const wait = v.busy ? `<p class="src">${T('正在找图片和介绍…', 'Finding photos and details…')}</p>` : '';
+  return `<section class="near"><h3>附近好玩的 · Places to see nearby</h3>${v.see.length ? `<div class="row2" data-row="see" tabindex="0">${v.see.map((o, i) => idea(o, i)).join('')}</div>` : v.busy ? '' : `<p class="src">${T('暂时没找到推荐。', 'No suggestions found yet.')}</p>`}${wait}
+<h3>当地美食 · Local food</h3>${v.eat.length ? `<div class="row2" data-row="eat" tabindex="0">${v.eat.map((o, i) => idea(o, i, true)).join('')}</div>` : ''}<a class="btn" href="${esc(eatUrl)}" target="_blank" rel="noopener">找附近的餐厅<small>Find restaurants nearby</small></a>
+<p class="src">${T('图片和介绍来自维基百科，去之前请先确认开放时间。', 'Photos and details from Wikipedia. Check opening times before you go.')}</p></section>`;
+}
+async function wantIdea(p, i, b) {
+  const o = { ...ideas.get(p.id).see[i] }; b.disabled = true; b.textContent = T('正在添加…', 'Adding…');
+  const w = W('zh', o.wiki_zh); if (w) { o.wiki_zh = w.title; o.wiki_en ||= w.other; if (w.lat != null && o.lat == null) { o.lat = w.lat; o.lng = w.lng } } else o.wiki_zh = '';
+  if (o.lat == null && o.wiki_en) { await pages('en', [o.wiki_en]).catch(() => {}); const e = W('en', o.wiki_en); if (e?.lat != null) { o.lat = e.lat; o.lng = e.lng } }
+  if (o.lat == null) { const h = (await osm(o.name_zh, 1))[0]; if (h) { o.lat = +h.lat; o.lng = +h.lon } }
+  if (o.lat == null) { toast('找不到准确位置，可以用“添加”在地图上选。', "Couldn't find the exact spot. Use Add to choose it on the map."); return card() }
+  const r = ok(await sb.from('places').insert(fresh(o, 'want', who)).select()); places.push(...r); draw(); toast('加到“想一起去”了！', 'Added to Go together!');
+}
+
+/* ---------- add a whole list ---------- */
+let bulk = null;
+function split(t) {
+  const many = (t.match(/\n/g) || []).length > 0, seen = new Set(), out = [];
+  for (let l of t.split(many ? /[\n，、；;]+/ : /[\n，、；;,]+/)) {
+    l = l.replace(/^[\s\-*•·○●✓☐□.]+|^\s*\d+[.)、）]\s*/g, '').replace(/[。.\s]+$/, '').trim(); if (!l || /[：:]$/.test(l)) continue;
+    const m = l.match(/^(.+?)\s*(?:[：:]|\s[-–—]\s)\s*(.+)$/), name = (m ? m[1] : l).trim(), note = m ? m[2].trim() : '';
+    if (name.length > 80 || seen.has(name.toLowerCase())) continue; seen.add(name.toLowerCase()); out.push({ name, note });
+  }
+  return out;
+}
+function bulkForm() {
+  mode = 'bulk'; cur = null; const b = bulk ||= { text: '', kind: 'want', by: who, rows: null, run: 0 };
+  const head = `${X}<div class="in"><h2>${two('一次添加多个地点', 'Add a list')}</h2>`;
+  if (b.working) $('sheet').innerHTML = `${head}<p class="work" role="status">${esc(b.working)}</p></div>`;
+  else if (!b.rows) $('sheet').innerHTML = `${head}<br><form id="bf"><label class="f"><span>把地点贴在这里，一行一个，或用逗号分开 <small>Paste places here, one per line or with commas</small></span><textarea id="b-text" rows="7" maxlength="4000" placeholder="东海岸公园&#10;马六甲：想吃娘惹菜&#10;Table Mountain, Cape Town">${esc(b.text)}</textarea></label>
+<p class="src">${T('照片、介绍和位置会自动找好，你再检查一遍。冒号后面的字会变成“为什么”。', 'Photos, descriptions and locations are found for you to check. Words after a colon become the "Why" note.')}</p>
+<fieldset class="seg four"><legend>类型 Type</legend>${radios('b-kind', b.kind, KINDS)}</fieldset><fieldset class="seg"><legend>谁加的 Added by</legend>${radios('b-by', b.by, [['a', nm('a')], ['b', nm('b')]])}</fieldset>
+<p class="bad" id="berr" role="alert"></p><button class="btn go">查找这些地点<small>Find these places</small></button></form></div>`;
+  else {
+    const n = b.rows.filter(r => r.on).length;
+    $('sheet').innerHTML = `${head}<p class="src">${T('勾选要加的地点。', 'Tick the ones to add.')}</p><br>${b.rows.map((r, i) => { const w = W('zh', r.wiki_zh), e = W('en', r.wiki_en), u = https(e?.img) || https(w?.img), d = T(w?.text || e?.text, e?.text || w?.text) || '';
+      return `<label class="hit"><input type="checkbox" data-brow="${i}" ${r.on ? 'checked' : ''} ${r.lat == null || r.dup ? 'disabled' : ''}>${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<span class="nopic"></span>'}<span><b>${esc(T(r.name_zh || r.name_en, r.name_en || r.name_zh))}</b><small>${esc(T(r.name_en, r.name_zh))}</small>${r.dup ? `<small class="bad">${T('已经在地图上了', 'Already on the map')}</small>` : r.lat == null ? `<small class="bad">${T('没找到位置，请单独添加', 'Not found. Add it on its own')}</small>` : `<em>${esc(d)}</em>`}</span></label>` }).join('')}
+<div class="acts"><button class="btn" data-bback>返回修改<small>Back</small></button><button class="btn go" data-bsave ${n ? '' : 'disabled'}>添加 ${n} 个<small>Add ${n}</small></button></div></div>`;
+  }
+  $('sheet').classList.add('open');
+}
+function bulkGrab() { if (!$('bf')) return; bulk.text = $('b-text').value; const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; bulk.kind = r('b-kind'); bulk.by = r('b-by') }
+async function bulkFind() {
+  bulkGrab(); const b = bulk, all = split(b.text), er = (x, y) => $('berr').textContent = T(x, y);
+  if (!all.length) return er('请先写上地点。', 'Please add some places first.');
+  if (all.length > 40) return er('一次最多40个，请分开添加。', 'Up to 40 at a time, please split the list.');
+  const run = ++b.run, say = (x, y) => { if (bulk !== b || b.run !== run) return; b.working = T(x, y); if (mode === 'bulk') bulkForm() };
+  say(`正在找 ${all.length} 个地点…`, `Looking up ${all.length} places…`);
+  const found = await lookup(all.map(x => x.name), (i, n) => say(`正在找位置 ${i} / ${n}…`, `Finding locations ${i} of ${n}…`));
+  if (bulk !== b || b.run !== run) return;
+  b.rows = found.map((o, i) => { const dup = !!onMap(o); return { ...o, note: all[i].note, dup, on: o.lat != null && !dup } }); b.working = ''; if (mode === 'bulk') { bulkForm(); $('sheet').scrollTop = 0 }
+}
+async function bulkSave(btn) {
+  btn.disabled = true; const b = bulk, v = b.rows.filter(r => r.on).map(r => fresh(r, b.kind, b.by, r.note ? { [cjk(r.note) ? 'why_zh' : 'why_en']: r.note } : {}));
+  const r = ok(await sb.from('places').insert(v.map(x => ({ why_zh: '', why_en: '', ...x }))).select()); places.push(...r); bulk = null; shut(); tab = 'map'; draw(); toast(`加好了 ${r.length} 个地点！`, `Added ${r.length} places!`);
+  if (map && r.length) { const bb = new maplibregl.LngLatBounds(); r.forEach(p => bb.extend([p.lng, p.lat])); map.fitBounds(bb, { padding: { top: 90, bottom: 110, left: 46, right: 46 }, maxZoom: 13 }) }
+}
 
 /* ---------- map ---------- */
 const AREA = { sg: [[103.6, 1.2], [104.05, 1.48]], near: [[101.9, 0.75], [104.75, 2.7]], cn: [[98, 21], [123, 41]] };
@@ -150,7 +304,7 @@ function card() {
   if (!figs.length) figs.push(`<figure><div class="ph" style="--c:${col(p)}">${pin({ ...p, visited_on: null })}</div></figure>`);
   const mine = p.kind === 'like' && who && !p['liked_' + who] && p.added_by !== who;
   const dir = inCN(p) ? `https://uri.amap.com/marker?position=${p.lng},${p.lat}&coordinate=wgs84&name=${encodeURIComponent(p.name_zh || p.name_en)}` : `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
-  const st = $('sheet').scrollTop;
+  const st = $('sheet').scrollTop, rows = [...$('sheet').querySelectorAll('[data-row]')].map(e => [e.dataset.row, e.scrollLeft]);
   $('sheet').innerHTML = `${X}<div class="pics" tabindex="0">${figs.join('')}</div><div class="in"><h2>${two(p.name_zh, p.name_en)}</h2>
 <div class="tag"><span style="--c:${col(p)}"><i class="dot"></i>${esc(c[0])} ${esc(c[1])}</span><span>${T('添加：', 'Added by ')}${esc(nm(p.added_by))}</span>${p.again === null ? '' : `<span>${p.again ? '会再去 Would go again' : '去一次就好 Once is enough'}</span>`}</div>
 ${az || ae ? `<p>${two(az, ae)}</p>` : ''}${usesWiki ? `<a class="src" href="${esc(link)}" target="_blank" rel="noopener">${T('介绍来自维基百科', 'From Wikipedia')} (CC BY-SA)</a>` : ''}
@@ -159,24 +313,26 @@ ${sec('为什么', 'Why', p.why_zh, p.why_en)}${sec('想做什么', 'What to do'
 ${mine ? '<button class="btn wide" data-metoo>我也喜欢<small>I love it too</small></button>' : ''}
 <label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '上传照片<small>Add photos</small>'}<input id="file" type="file" accept="image/*" multiple ${busy ? 'disabled' : ''}></label>
 <a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">怎么去<small>Directions</small></a>
-<button class="btn" data-edit>修改<small>Edit</small></button><button class="btn" data-del>删除地点<small>Delete place</small></button></div></div>`;
+<button class="btn" data-edit>修改<small>Edit</small></button><button class="btn" data-del>删除地点<small>Delete place</small></button></div>${near(p)}</div>`;
+  for (const [k, x] of rows) { const e = $('sheet').querySelector(`[data-row=${k}]`); if (e) e.scrollLeft = x }
   $('sheet').scrollTop = st;
 }
 function open(id) { cur = id; mode = 'card'; card(); $('sheet').classList.add('open'); $('sheet').scrollTop = 0; pins() }
 function shut() { cur = null; mode = null; draft = null; $('sheet').classList.remove('open'); pins() }
 
 /* ---------- add / edit ---------- */
+const KINDS = [['like', '去过，喜欢', 'Loved it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip']];
 const F = ['name_zh', 'name_en', 'about_zh', 'about_en', 'why_zh', 'why_en', 'todo_zh', 'todo_en'];
 const radios = (n, v, o) => o.map(([k, a, b]) => `<label><input type="radio" name="${n}" value="${k}" ${String(v) === k ? 'checked' : ''}><span>${esc(a)}${b ? `<small>${esc(b)}</small>` : ''}</span></label>`).join('');
 const box = (k, a, b, area) => `<label class="f"><span>${a} <small>${b}</small></span>${area ? `<textarea id="f-${k}" maxlength="1000">${esc(draft[k])}</textarea>` : `<input id="f-${k}" maxlength="120" value="${esc(draft[k])}">`}</label>`;
 function form(hits = '') {
   mode = 'form'; const d = draft;
-  $('sheet').innerHTML = `${X}<div class="in"><h2>${d.id ? two('修改地点', 'Edit place') : two('添加地点', 'Add a place')}</h2><br><form id="pf">
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${d.id ? two('修改地点', 'Edit place') : two('添加地点', 'Add a place')}</h2><br>${d.id ? '' : '<button type="button" class="btn" data-bulk>一次加很多个<small>Add a whole list</small></button><br>'}<form id="pf">
 <label class="f"><span>搜索地点 <small>Search for the place</small></span><span class="row"><input id="f-q" type="search" enterkeyhint="search" value="${esc(d.q || '')}" placeholder="东海岸公园 / East Coast Park"><button type="button" class="btn" data-search>搜索</button></span></label>
 <div class="hits" id="hits">${hits}</div>
 <button type="button" class="btn" data-pick>${d.lat != null ? '✓ 位置已选好，点这里调整<small>Location set. Tap to adjust</small>' : '或者在地图上选位置<small>Or choose it on the map</small>'}</button>
 ${box('name_zh', '中文名', 'Chinese name')}${box('name_en', '英文名', 'English name')}
-<fieldset class="seg four"><legend>类型 Type</legend>${radios('kind', d.kind, [['like', '去过，喜欢', 'Loved it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip']])}</fieldset>
+<fieldset class="seg four"><legend>类型 Type</legend>${radios('kind', d.kind, KINDS)}</fieldset>
 <fieldset class="seg"><legend>谁加的 Added by</legend>${radios('added_by', d.added_by, [['a', nm('a')], ['b', nm('b')]])}</fieldset>
 ${box('why_zh', '为什么喜欢或想去', 'Why (in Chinese)', 1)}${box('todo_zh', '想在那里做什么', 'What to do (in Chinese)', 1)}
 ${box('why_en', '为什么（英文）', 'Why (in English)', 1)}${box('todo_en', '想做什么（英文）', 'What to do (in English)', 1)}
@@ -192,35 +348,37 @@ function grab() {
   const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; draft.kind = r('kind'); draft.added_by = r('added_by'); draft.again = { true: true, false: false }[r('again')] ?? null;
 }
 let found = [];
-const cjk = s => /[\u3400-\u9fff]/.test(s || '');
 async function search() {
-  grab(); if (!draft.q) return; $('hits').textContent = T('正在搜索…', 'Searching…');
-  try {
-    const r = await fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: draft.q, format: 'jsonv2', limit: 6, namedetails: 1, extratags: 1, 'accept-language': zh ? 'zh-Hans,zh,en' : 'en' }));
-    if (!r.ok) throw Error(r.status); found = await r.json(); if (!$('hits')) return;
-    $('hits').innerHTML = found.length ? found.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.name || h.display_name.split(',')[0])}<small>${esc(h.display_name)}</small></button>`).join('') : T('没找到。换个名字试试，或者在地图上选。', 'Nothing found. Try another name, or choose it on the map.');
-  } catch { if ($('hits')) $('hits').textContent = T('搜索暂时用不了，可以在地图上选位置。', 'Search is unavailable. You can choose the spot on the map.') }
+  grab(); const q = draft.q; if (!q) return; $('hits').textContent = T('正在搜索…', 'Searching…'); found = [];
+  try { found = await osm(q) } catch (x) { console.warn(x) }
+  if (!found.length) { const o = (await lookup([q]))[0]; if (o.lat != null) found = [{ ready: o, name: T(o.name_zh || o.name_en, o.name_en || o.name_zh), display_name: (W('zh', o.wiki_zh) || W('en', o.wiki_en))?.text || '' }] }
+  if (!$('hits')) return;
+  $('hits').innerHTML = found.length ? found.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.name || h.display_name.split(',')[0])}<small>${esc(h.display_name)}</small></button>`).join('') : T('没找到。换个名字试试，或者在地图上选。', 'Nothing found. Try another name, or choose it on the map.');
 }
 async function choose(h) {
-  grab(); const n = h.namedetails || {}, x = h.extratags || {}, d = draft;
+  grab(); const d = draft;
+  if (h.ready) { const o = h.ready; for (const k of ['lat', 'lng', 'wiki_zh', 'wiki_en']) d[k] = o[k]; d.name_zh = o.name_zh || d.name_zh; d.name_en = o.name_en || d.name_en; return form() }
+  const n = h.namedetails || {};
   d.lat = +h.lat; d.lng = +h.lon;
   d.name_zh = n['name:zh-Hans'] || n['name:zh'] || (cjk(n.name) ? n.name : '') || (cjk(d.q) ? d.q : d.name_zh);
   d.name_en = n['name:en'] || (n.name && !cjk(n.name) ? n.name : '') || (!cjk(d.q) ? d.q : d.name_en);
   d.wiki_zh = d.wiki_en = ''; form();
+  try { Object.assign(d, await links(h.extratags)) } catch (e) { console.warn(e) }
+}
+async function autoWiki(d) {                                              // no page yet: use one with this name close by
+  if (d.wiki_zh || d.wiki_en) return;
   try {
-    if (/^Q\d+$/.test(x.wikidata || '')) {
-      const j = await (await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${x.wikidata}&props=sitelinks&sitefilter=enwiki|zhwiki&format=json&origin=*`)).json(), s = j.entities?.[x.wikidata]?.sitelinks || {};
-      d.wiki_en = s.enwiki?.title || ''; d.wiki_zh = s.zhwiki?.title || '';
-    } else if (/^(en|zh):/.test(x.wikipedia || '')) d['wiki_' + x.wikipedia.slice(0, 2)] = x.wikipedia.slice(3);
-  } catch (e) { console.warn(e) }
+    await pages('zh', [d.name_zh]); await pages('en', [d.name_en]);
+    for (const [l, m, t] of [['zh', 'en', d.name_zh], ['en', 'zh', d.name_en]]) { const w = W(l, t); if (w?.lat != null && km(w.lat, w.lng, d.lat, d.lng) < 60) { d['wiki_' + l] = w.title; d['wiki_' + m] = w.other; return } }
+  } catch (x) { console.warn(x) }
 }
 async function save(e) {
   e.preventDefault(); grab(); const d = draft, er = (a, b) => $('ferr').textContent = T(a, b);
   if (!d.name_zh && !d.name_en) return er('请写上地点的名字。', 'Please give the place a name.');
   if (d.lat == null) return er('请先搜索地点，或在地图上选位置。', 'Please search for the place or choose it on the map.');
+  const b = e.target.querySelector('.go'); b.disabled = true; await autoWiki(d);
   const v = { kind: d.kind, added_by: d.added_by, again: d.again, visited_on: d.visited_on, lat: d.lat, lng: d.lng, wiki_zh: d.wiki_zh, wiki_en: d.wiki_en, liked_a: d.liked_a, liked_b: d.liked_b };
   for (const k of F) v[k] = d[k]; if (d.kind === 'like') v['liked_' + d.added_by] = true; else v.liked_a = v.liked_b = false;
-  const b = e.target.querySelector('.go'); b.disabled = true;
   try {
     const r = ok(await (d.id ? sb.from('places').update(v).eq('id', d.id) : sb.from('places').insert(v)).select()); if (!r.length) throw Error('not saved');
     const i = places.findIndex(p => p.id === r[0].id); if (i < 0) places.push(r[0]); else places[i] = r[0];
@@ -274,7 +432,7 @@ const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1;
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, p = places.find(q => q.id === cur);
   try {
-    if (b.id === 'lang') { if (mode === 'form') grab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (map?.isStyleLoaded()) labels() }
+    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
     else if (d.open) open(d.open);
     else if (d.chip) { off[d.chip] = !off[d.chip]; draw() }
@@ -283,6 +441,10 @@ document.addEventListener('click', async e => {
     else if ('shut' in d) shut();
     else if ('add' in d) { cur = null; draft = { kind: 'want', added_by: who, again: null, visited_on: null, lat: null, lng: null, wiki_zh: '', wiki_en: '', liked_a: false, liked_b: false }; F.forEach(k => draft[k] = ''); form(); $('sheet').scrollTop = 0 }
     else if ('edit' in d) { draft = { ...p }; cur = null; form(); $('sheet').scrollTop = 0 }
+    else if ('bulk' in d) { draft = null; bulkForm(); $('sheet').scrollTop = 0 }
+    else if ('bback' in d) { bulk.rows = null; bulkForm() }
+    else if ('bsave' in d) await bulkSave(b);
+    else if (d.want) await wantIdea(p, +d.want, b);
     else if ('search' in d) search();
     else if (d.hit) choose(found[d.hit]);
     else if ('pick' in d) { grab(); if (map) picking(true); else toast('地图还没打开。', 'The map has not loaded yet.') }
@@ -297,11 +459,12 @@ document.addEventListener('click', async e => {
     else if ('names' in d) { shut(); askNames() }
     else if ('out' in d) { await sb.auth.signOut({ scope: 'local' }); location.reload() }
     else if ('retry' in d) enter();
-  } catch (x) { oops(x); if (mode === 'card') card() }
+  } catch (x) { oops(x); if (mode === 'card') card(); if (mode === 'bulk') bulkForm() }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const b = e.target.querySelector('.go');
   if (e.target.id === 'pf') return save(e);
+  if (e.target.id === 'bf') return bulkFind();
   if (e.target.id === 'lf') {
     b.disabled = true; const { error } = await sb.auth.signInWithPassword({ email: C.login, password: $('pw').value });
     if (!error) return enter();
@@ -310,7 +473,7 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'nf') { b.disabled = true; try { names = ok(await sb.from('settings').upsert({ id: 1, name_a: $('na').value.trim(), name_b: $('nb').value.trim() }).select())[0]; next() } catch (x) { b.disabled = false; oops(x) } }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f-q') { e.preventDefault(); search() } if (e.key === 'Escape' && mode && $('pick').hidden) shut() });
-document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]) });
+document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]); if (e.target.dataset.brow) { const y = $('sheet').scrollTop; bulk.rows[+e.target.dataset.brow].on = e.target.checked; bulkForm(); $('sheet').scrollTop = y } });
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000);
 
 draw();
