@@ -9,4 +9,8 @@ A private, bilingual map of places to go together. Static page on GitHub Pages; 
 
 Map © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Place search by Nominatim. Descriptions and default pictures from Wikipedia.
 
+Two Supabase Edge Functions hold the private keys: `ourmap-photos` (Pexels) and `ourmap-ask` (AI suggestions). Both only answer signed-in members and have daily limits.
+
+Photos provided by [Pexels](https://www.pexels.com) where credited.
+
 Never commit the passcode, or any Supabase secret key, to this repo.

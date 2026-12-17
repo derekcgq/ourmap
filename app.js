@@ -80,13 +80,35 @@ const W = (lang, t) => { const w = t && wiki.get(lang + ':' + t); return w && !w
 const wk = p => ({ zh: W('zh', p.wiki_zh), en: W('en', p.wiki_en) });
 const https = u => u && u.startsWith('https://') ? u : '';
 const wimg = p => { const w = wk(p); return https(w.en?.img) || https(w.zh?.img) };
+
+/* Pexels: nicer photos through our own members-only service; titles must name the place */
+const px = new Map(); let pxStop = 0, pxBusy = false;
+try { const old = Date.now() - 2592e6; for (const [k, v] of Object.entries(JSON.parse(keep.get('px1') || '{}'))) if (v.t > old) px.set(k, v) } catch {}
+const pxName = o => (o.name_en || '').replace(/\(.*?\)/g, '').replace(/^(the|around)\s+/i, '').trim().slice(0, 70);
+const PX = o => (px.get(pxName(o))?.p || []).filter(f => https(f.src) && https(f.small) && https(f.url));
+async function pexels(list) {
+  if (pxBusy || Date.now() < pxStop || !ready) return;
+  const need = [...new Set(list.map(pxName).filter(n => n.length > 1 && !px.has(n)))].slice(0, 60); if (!need.length) return;
+  pxBusy = true; let got = false;
+  try {
+    for (let i = 0; i < need.length; i += 20) {
+      const { data, error } = await sb.functions.invoke('ourmap-photos', { body: { q: need.slice(i, i + 20) } });
+      if (error || data?.off || data?.bad) { pxStop = Date.now() + 6e5; break }
+      for (const [k, p] of Object.entries(data.photos || {})) { px.set(k, { t: Date.now(), p }); got = true }
+      if (data.limited) { pxStop = Date.now() + 36e5; break }
+    }
+  } catch (x) { console.warn(x); pxStop = Date.now() + 6e5 }
+  pxBusy = false;
+  if (got) { keep.set('px1', JSON.stringify(Object.fromEntries([...px].slice(-500)))); if (mode === 'card') card(); if (mode === 'ask') askDraw(); list0() }
+}
+const list0 = () => { if (ready && names) list() };
 let filling = false;
 async function wikiAll() {                                                // photos and descriptions fill themselves in
   if (filling || Date.now() < wikiStop) return;
   const z = places.map(p => p.wiki_zh).filter(t => t && !wiki.has('zh:' + t)), e = places.map(p => p.wiki_en).filter(t => t && !wiki.has('en:' + t));
-  if (!z.length && !e.length) return;
+  if (!z.length && !e.length) return pexels(places);
   filling = true; try { await pages('zh', z); await pages('en', e) } catch (x) { console.warn(x) } filling = false;
-  if (mode === 'card') card(); list();
+  if (mode === 'card') card(); list(); pexels(places);
 }
 
 /* ---------- finding places by name ---------- */
@@ -154,14 +176,15 @@ async function findIdeas(p) {
       for (const t of top) { const w = W('zh', t); if (!w || v.see.length >= 8 || have.has(w.title) || have.has(w.name) || DULL.test(w.name) || p.wiki_zh === t || w.name === p.name_zh) continue; v.see.push({ name_zh: w.name, name_en: w.other, wiki_zh: w.title, wiki_en: w.other, lat: w.lat, lng: w.lng }) }
     }
   } catch (x) { console.warn(x); v.later = true }
+  pexels([...v.see, ...v.eat].filter(o => !https(W('zh', o.wiki_zh)?.img)));
   v.busy = false; if (v.later) setTimeout(() => ideas.delete(p.id), 12e4);
   if (cur === p.id && mode === 'card') card();
 }
-const idea = (o, i, food) => {
-  const w = W('zh', o.wiki_zh), u = https(w?.img), en = o.name_en || w?.other || '', has = !food && onMap({ ...o, wiki_zh: w?.title || o.wiki_zh });
+const idea = (o, i, food, at = 'data-want') => {
+  const w = W('zh', o.wiki_zh) || W('en', o.wiki_en), fx = https(w?.img) ? null : PX(o)[0], u = https(w?.img) || fx?.small, en = o.name_en || w?.other || '', has = !food && onMap({ ...o, wiki_zh: w?.title || o.wiki_zh });
   const pic = u ? `<img src="${esc(u)}" alt="" loading="lazy">` : `<span class="nopic" aria-hidden="true">${food ? '<svg viewBox="0 0 24 24"><path d="M3 11h18a9 9 0 0 1-5 8v1H8v-1a9 9 0 0 1-5-8zM8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M3 19l6-10 4 6 2-3 6 7z"/></svg>'}</span>`;
-  const inner = `${pic}<b>${esc(T(o.name_zh, en || o.name_zh))}</b><small>${esc(T(en, o.name_zh))}</small>${zh && w?.text ? `<em>${esc(w.text)}</em>` : ''}`;
-  return `<div class="idea">${w ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${inner}</a>` : `<div>${inner}</div>`}${food ? '' : has ? '<span class="has">✓ 已在地图上<small>On our map</small></span>' : `<button data-want="${i}">＋ 想一起去<small>Go together</small></button>`}</div>`;
+  const inner = `${pic}<b>${esc(T(o.name_zh, en || o.name_zh))}</b><small>${esc(T(en, o.name_zh))}</small>${o.area ? `<small class="area">${esc(o.area)}</small>` : ''}${o.why ? `<em>${esc(o.why)}</em>` : zh && w?.text && cjk(w.text) ? `<em>${esc(w.text)}</em>` : ''}${o.food ? `<em>${T('吃：', 'Eat: ')}${esc(o.food)}</em>` : ''}`;
+  return `<div class="idea">${w ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${inner}</a>` : `<div>${inner}</div>`}${fx ? `<a class="credit" href="${esc(fx.url)}" target="_blank" rel="noopener">${esc(fx.by)} / Pexels</a>` : ''}${food ? '' : has ? '<span class="has">✓ 已在地图上<small>On our map</small></span>' : `<button ${at}="${i}">＋ 想一起去<small>Go together</small></button>`}</div>`;
 };
 function near(p) {
   const v = ideas.get(p.id); if (!v) { findIdeas(p); return near(p) }
@@ -171,13 +194,80 @@ function near(p) {
 <h3>当地美食 · Local food</h3>${v.eat.length ? `<div class="row2" data-row="eat" tabindex="0">${v.eat.map((o, i) => idea(o, i, true)).join('')}</div>` : ''}<a class="btn" href="${esc(eatUrl)}" target="_blank" rel="noopener">找附近的餐厅<small>Find restaurants nearby</small></a>
 <p class="src">${T('图片和介绍来自维基百科，去之前请先确认开放时间。', 'Photos and details from Wikipedia. Check opening times before you go.')}</p></section>`;
 }
-async function wantIdea(p, i, b) {
-  const o = { ...ideas.get(p.id).see[i] }; b.disabled = true; b.textContent = T('正在添加…', 'Adding…');
+async function wantIdea(it, b) {
+  const o = { ...it }, again = () => mode === 'ask' ? askDraw() : mode === 'card' && card(); b.disabled = true; b.textContent = T('正在添加…', 'Adding…');
   const w = W('zh', o.wiki_zh); if (w) { o.wiki_zh = w.title; o.wiki_en ||= w.other; if (w.lat != null && o.lat == null) { o.lat = w.lat; o.lng = w.lng } } else o.wiki_zh = '';
   if (o.lat == null && o.wiki_en) { await pages('en', [o.wiki_en]).catch(() => {}); const e = W('en', o.wiki_en); if (e?.lat != null) { o.lat = e.lat; o.lng = e.lng } }
   if (o.lat == null) { const h = (await osm(o.name_zh, 1))[0]; if (h) { o.lat = +h.lat; o.lng = +h.lon } }
-  if (o.lat == null) { toast('找不到准确位置，可以用“添加”在地图上选。', "Couldn't find the exact spot. Use Add to choose it on the map."); return card() }
-  const r = ok(await sb.from('places').insert(fresh(o, 'want', who)).select()); places.push(...r); draw(); toast('已加到“想一起去”', 'Added to Go together');
+  if (o.lat == null) { toast('找不到准确位置，可以用“添加”在地图上选。', "Couldn't find the exact spot. Use Add to choose it on the map."); return again() }
+  const r = ok(await sb.from('places').insert(fresh(o, 'want', who)).select()); places.push(...r); draw(); again(); toast('已加到“想一起去”', 'Added to Go together');
+}
+
+/* ---------- search and ask ---------- */
+const asking = { q: '', see: null, eat: [], ai: null, busy: false, note: '', past: [], run: 0 }; let aiOff = false;
+const THEME = [
+  [/海边|海滩|沙滩|海岛|岛|beach|island|seaside/i, /滩|湾|岛|beach|island|\bbay\b/i], [/爬山|登山|山|hik|mountain/i, /山|岭|高原|mount|hill|peak/i],
+  [/古镇|古城|老街|历史|old town|histor|ancient/i, /古镇|古城|老街|老城|城墙|故宫|old town|ancient|old street|fortress|castle|wall/i], [/寺|庙|教堂|temple|church/i, /寺|庙|教堂|宫|temple|cathedral|church/i],
+  [/博物馆|museum/i, /博物|museum/i], [/瀑布|湖|公园|自然|花|waterfall|lake|park|garden|nature/i, /瀑布|湖|公园|花园|植物园|湿地|falls|lake|park|garden|wetland/i],
+  [/乐园|迪士尼|环球|孩子|小孩|theme park|disney|kids|famil/i, /乐园|迪士尼|环球|动物园|熊猫|legoland|disney|universal|zoo|panda/i], [/夜市|市场|购物|逛街|market|shopping/i, /街|市场|巷|market|street/i]];
+const TASTE = [
+  [/面|粉|米线|noodle/i, /面|粉|米线|noodle|pho|laksa|ramen/i], [/辣|麻|spicy/i, /辣|麻婆|水煮|剁椒|冷吃|火锅|担担|钵钵|口味虾|冬阴|spicy|chilli|hotpot|mapo|dan dan|tom yum/i], [/火锅|hotpot|hot pot|steamboat/i, /火锅|steamboat|hotpot/i],
+  [/海鲜|鱼|虾|蟹|蚝|seafood|fish|crab|prawn|oyster/i, /鱼|虾|蟹|蚝|蛤|海鲜|生腌|螺|seafood|fish|crab|oyster|clam|shrimp|conch|salmon/i], [/甜|蛋糕|冰|dessert|sweet|cake|ice cream/i, /糕|饼|甜|冰淇淋|蛋挞|清补凉|煎蕊|双皮奶|提拉米苏|拉明顿|林明顿|cake|dessert|gelato|tiramisu|egg tart|churros|crêpe|macaron/i],
+  [/烤|烧烤|bbq|barbecue|grill/i, /烤|烧鹅|barbecue|braai|grilled|satay|roast/i], [/包子|饺子|点心|dumpling|dim sum|bun/i, /包|饺|点心|烧麦|馒头|dumpling|dim sum|bun/i], [/牛|羊|beef|lamb|mutton/i, /牛|羊|beef|mutton|lamb/i], [/咖啡|奶茶|茶|coffee|tea/i, /咖啡|奶茶|茶|coffee|tea/i]];
+const AREAS = window.OURMAP_AREAS || {};
+function find(q) {                                                        // works with no key: our guide and our own map
+  const l = q.toLowerCase(), G = window.OURMAP_GUIDE || [], close = /附近|近一点|近点|不远|周末|周边|一日|两天|短途|weekend|near|day trip|close|short trip/i.test(q);
+  const eatWord = /吃|美食|菜|餐|饿|小吃|food|eat|dish|restaurant|hungry/i.test(q), words = g => [g[0], ...g[0].split(/ and /), ...(AREAS[g[0]] || '').split(' ')].filter(n => n.length > 1 && l.includes(n.toLowerCase()));
+  const area = G.filter(g => words(g).length && !(close && g[0] === 'Singapore'));
+  let rest = l; for (const g of G) for (const n of words(g)) rest = rest.replaceAll(n.toLowerCase(), ' ');   // so 西湖 is not read as "lake"
+  const th = THEME.filter(t => t[0].test(rest)), ta = TASTE.filter(t => t[0].test(rest));
+  const core = l.replace(/[?？!！。，,.]/g, '').trim(), hit = o => [o.name_zh, o.name_en].some(n => n && n.length > 1 && (l.includes(n.toLowerCase()) || (core.length > 1 && n.toLowerCase().includes(core))));
+  const see = [], eat = [];
+  for (const g of G) {
+    const dist = km(1.352, 103.82, g[1], g[2]), inA = area.includes(g); if (close && !area.length && dist > 1300) continue;
+    const label = T((AREAS[g[0]] || g[0]).split(' ')[0], g[0]), add = (o, to, sc) => { o.area = label; o.sc = sc + (inA ? 10 : 0) - dist / (close ? 400 : 20000); o.g = g[0]; to.push(o) };
+    for (const x of g[4].split(';')) { const o = item(x), t = th.some(t => t[1].test(o.name_zh + ' ' + o.name_en)); if (hit(o)) add(o, see, 100); else if (area.length ? inA && (t || (!th.length && !(eatWord && !/玩|看|去|see|do|visit/i.test(q)))) : t || (close && !th.length && !ta.length && !eatWord)) add(o, see, t ? 5 : 1) }
+    for (const x of g[5].split(';')) { const o = item(x, true), t = ta.some(t => t[1].test(o.name_zh + ' ' + o.name_en)); if (hit(o)) add(o, eat, 100); else if (area.length ? inA && (t || (!ta.length && (!th.length || eatWord))) : t || (close && eatWord && !ta.length)) add(o, eat, t ? 5 : 1) }
+  }
+  const top = (a, cap) => { const n = {}, seen = new Set(); return a.sort((x, y) => y.sc - x.sc).filter(o => !seen.has(o.name_zh) && seen.add(o.name_zh) && (n[o.g] = (n[o.g] || 0) + 1) <= (area.length ? 9 : 2)).slice(0, cap) };
+  return { mine: places.filter(p => core.length > 1 && [p.name_zh, p.name_en, p.why_zh, p.why_en, p.todo_zh, p.todo_en].some(n => n && (n.toLowerCase().includes(core) || (n.length > 1 && l.includes(n.toLowerCase()))))).slice(0, 8), see: top(see, 10), eat: top(eat, 10) };
+}
+function askDraw() {
+  mode = 'ask'; const a = asking, y = $('sheet').scrollTop, rows = [...$('sheet').querySelectorAll('[data-row]')].map(e => [e.dataset.row, e.scrollLeft]), typed = $('aq')?.value;
+  const tries = [['周末近一点的海边', 'A beach close by for the weekend'], ['想吃辣的', 'Something spicy'], ['云南有什么好玩好吃的？', 'What to see and eat in Yunnan'], ['马六甲吃什么？', 'What to eat in Malacca']];
+  const row = (k, l, at, food) => `<div class="row2" data-row="${k}" tabindex="0">${l.map((o, i) => idea(o, i, food, at)).join('')}</div>`, none = a.see && !a.mine.length && !a.see.length && !a.eat.length;
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${two('找地方', 'Find a place')}</h2><br><form id="af" class="row"><input id="aq" type="search" enterkeyhint="search" maxlength="300" aria-label="${T('搜索或提问', 'Search or ask')}" placeholder="${T('搜索，或者问一问', 'Search or ask a question')}" value="${esc(typed ?? a.q)}"><button class="btn go">${T('查找', 'Find')}</button></form>
+${a.see ? '' : `<div class="tries">${tries.map(t => `<button data-try="${esc(T(...t))}">${esc(T(...t))}</button>`).join('')}</div>`}
+${a.busy ? `<p class="src" role="status"><br>${T('正在想推荐…', 'Working on suggestions…')}</p>` : ''}${a.note ? `<p class="src" role="status"><br>${esc(a.note)}</p>` : ''}
+${a.ai ? `<section class="near"><h3>推荐 · Suggestions</h3><p>${two(a.ai.reply_zh, a.ai.reply_en)}</p>${a.ai.places.length ? row('ai', a.ai.places, 'data-aiwant') : ''}<p class="src">${T('由 AI 推荐，可能有错，去之前请先确认。', 'Suggested by AI and can be wrong. Check before you go.')}</p></section>` : ''}
+${a.mine?.length ? `<section class="near"><h3>我们的地图 · On our map</h3><div class="tries">${a.mine.map(p => `<button data-open="${p.id}" style="--c:${col(p)}"><i class="dot"></i> ${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</button>`).join('')}</div></section>` : ''}
+${a.see?.length ? `<section class="near"><h3>景点 · Places to see</h3>${row('asee', a.see, 'data-awant')}</section>` : ''}${a.eat.length ? `<section class="near"><h3>美食 · Food</h3>${row('aeat', a.eat, '', true)}</section>` : ''}
+${none && !a.busy && !a.ai ? `<p class="src"><br>${T('没找到。试试城市名、食物，或者“海边”“古镇”这样的词。', 'Nothing found. Try a city, a food, or words like "beach" or "old town".')}</p>` : ''}</div>`;
+  for (const [k, x] of rows) { const e = $('sheet').querySelector(`[data-row=${k}]`); if (e) e.scrollLeft = x }
+  $('sheet').classList.add('open'); $('sheet').scrollTop = y;
+}
+function askOpen() { cur = null; draft = null; askDraw(); $('sheet').scrollTop = 0; pins() }
+async function askRun() {
+  const q = $('aq').value.trim(); if (!q) return; const a = asking, run = ++a.run, live = () => a.run === run;
+  const show = () => { if (live() && mode === 'ask') askDraw() };
+  Object.assign(a, { q, ai: null, note: '', busy: !aiOff }, find(q)); $('aq').value = q; $('aq').blur(); $('sheet').scrollTop = 0; show();
+  pages('zh', [...a.see, ...a.eat].map(o => o.wiki_zh)).catch(console.warn).then(() => { show(); if (live()) pexels([...a.see, ...a.eat].filter(o => !https(W('zh', o.wiki_zh)?.img))) });
+  if (aiOff) return;
+  const by = (k, w) => places.filter(p => keys(p)[0] === k || (w && keys(p).includes(w))).map(p => p.name_en || p.name_zh).join('; ');
+  const ctx = [['Been there together', 'together'], ['A likes', 'a'], ['B likes', 'b'], ['A has been', 'been_a'], ['B has been', 'been_b'], ['Want to go together', 'want'], ['Nearby trips', 'trip']].map(([t, k]) => `${t}: ${by(k, k) || '-'}`).join('\n');
+  try {
+    const { data, error } = await sb.functions.invoke('ourmap-ask', { body: { q, map: ctx, past: a.past } });
+    if (!live()) return;
+    if (data?.off) { aiOff = true; a.busy = false; return show() }
+    if (error) { const e = (await error.context?.json?.().catch(() => null))?.error; throw Error(e || 'busy') }
+    const ps = (data.places || []).filter(p => p.name_zh || p.name_en).map(p => ({ name_zh: p.name_zh, name_en: p.name_en, area: p.area_en, why: T(p.why_zh, p.why_en), food: T(p.food_zh, p.food_en), wiki_zh: '', wiki_en: '', lat: null, lng: null }));
+    a.ai = { reply_zh: data.reply_zh, reply_en: data.reply_en, places: ps }; a.busy = false; a.past = [...a.past, { q, a: ps.map(p => p.name_en).join(', ') }].slice(-3); show();
+    const found = await lookup(ps.map(p => p.name_en || p.name_zh)); if (!live()) return;
+    ps.forEach((p, i) => { const f = found[i]; for (const k of ['wiki_zh', 'wiki_en', 'lat', 'lng']) p[k] = f[k] }); show(); pexels(ps.filter(p => !https((W('zh', p.wiki_zh) || W('en', p.wiki_en))?.img)));
+  } catch (x) {
+    if (!live()) return; console.warn(x); a.busy = false;
+    a.note = { limit: T('今天的 AI 提问次数用完了，搜索还可以用。', "Today's AI questions are used up. Search still works."), key: T('AI 钥匙不对，请检查 Supabase 里的设置。', 'The AI key was not accepted. Check it in Supabase.'), credit: T('AI 账户余额不足。', 'The AI account is out of credit.') }[x.message] || T('AI 暂时没有回应，搜索还可以用。', "The AI didn't answer this time. Search still works."); show();
+  }
 }
 
 /* ---------- add a whole list ---------- */
@@ -221,7 +311,7 @@ async function bulkFind() {
 async function bulkSave(btn) {
   btn.disabled = true; const b = bulk, v = b.rows.filter(r => r.on).map(r => fresh(r, b.kind === 'together' ? 'want' : b.kind, b.by, { visited_on: b.kind === 'together' ? b.date || today() : null, ...(r.note ? { [cjk(r.note) ? 'why_zh' : 'why_en']: r.note } : {}) }));
   const r = ok(await sb.from('places').insert(v.map(x => ({ why_zh: '', why_en: '', ...x }))).select()); places.push(...r); bulk = null; shut(); tab = 'map'; draw(); toast(`已添加 ${r.length} 个地点`, `Added ${r.length} places`);
-  if (map && r.length) { const bb = new maplibregl.LngLatBounds(); r.forEach(p => bb.extend([p.lng, p.lat])); map.fitBounds(bb, { padding: { top: 90, bottom: 110, left: 46, right: 46 }, maxZoom: 13 }) }
+  if (map && r.length) { const bb = new maplibregl.LngLatBounds(); r.forEach(p => bb.extend([p.lng, p.lat])); map.fitBounds(bb, { padding: { top: 145, bottom: 110, left: 46, right: 46 }, maxZoom: 13 }) }
 }
 
 /* ---------- map ---------- */
@@ -271,11 +361,11 @@ function jumpTo(k) {
   if (!map) return; let b = AREA[k];
   const ps = k === 'cn' ? places.filter(inCN) : k === 'all' ? places : null;
   if (ps?.length) { b = new maplibregl.LngLatBounds(); ps.forEach(p => b.extend([p.lng, p.lat])) }
-  if (b) map.fitBounds(b, { padding: { top: 90, bottom: 110, left: 46, right: 46 }, maxZoom: 13 });
+  if (b) map.fitBounds(b, { padding: { top: 145, bottom: 110, left: 46, right: 46 }, maxZoom: 13 });
 }
 
 /* ---------- drawing ---------- */
-const thumb = p => { const f = pics(p)[0], u = f ? urls.get(f.path).url : wimg(p); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
+const thumb = p => { const f = pics(p)[0], u = f ? urls.get(f.path).url : PX(p)[0]?.small || wimg(p); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
 const list = () => {
   const v = places.filter(shown);
   $('list').innerHTML = v.length ? v.map(p => `<button data-open="${p.id}" style="--c:${col(p)}">${thumb(p)}<span><b>${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</b><small>${esc(T(p.name_en, p.name_zh))}</small><small>${esc(nm(p.added_by))}</small></span>${p.visited_on ? '<b style="color:var(--rose)">✓</b>' : '<i class="dot"></i>'}</button>`).join('')
@@ -290,9 +380,9 @@ function draw() {
   $('prog').textContent = T(`一起去过 ${v} / ${places.length}`, `Visited together ${v} / ${places.length}`);
   const sx = $('chips').scrollLeft;
   $('chips').innerHTML = Object.entries(KIND()).map(([k, c]) => `<button data-chip="${k}" aria-pressed="${!off[k]}" style="--c:var(${c[2]})"><i class="dot"></i><span>${two(c[0], c[1])}</span></button>`).join(''); $('chips').scrollLeft = sx;
-  $('jump').innerHTML = [['all', '全部', 'All'], ['sg', '新加坡', 'Singapore'], ['near', '周边', 'Nearby'], ['cn', '中国', 'China']].map(([k, a, b]) => `<button data-jump="${k}">${T(a, b)}</button>`).join('');
+  $('jump').innerHTML = `<button class="ask" data-ask><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>${T('找地方：搜索或问一问', 'Find a place: search or ask')}</button>` + (tab !== 'map' ? [] : [['all', '全部', 'All'], ['sg', '新加坡', 'Singapore'], ['near', '周边', 'Nearby'], ['cn', '中国', 'China']].map(([k, a, b]) => `<button data-jump="${k}">${T(a, b)}</button>`)).join('');
   $('tabs').innerHTML = [['map', '地图', 'Map'], ['list', '列表', 'List']].map(([k, a, b]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${a} <small>${b}</small></button>`).join('') + `<button class="add" data-add>＋ 添加 <small>Add</small></button>`;
-  $('map').style.visibility = tab === 'map' ? '' : 'hidden'; $('jump').hidden = tab !== 'map'; $('list').hidden = tab !== 'list';
+  $('map').style.visibility = tab === 'map' ? '' : 'hidden'; $('jump').hidden = !$('pick').hidden; $('list').hidden = tab !== 'list';
   pins(); list(); if (mode === 'card') card(); wikiAll();
 }
 const X = '<button class="x" data-shut aria-label="关闭 Close">×</button>';
@@ -303,6 +393,7 @@ function card() {
   const az = p.about_zh || w.zh?.text, ae = p.about_en || w.en?.text, wl = (zh ? w.zh?.link || w.en?.link : w.en?.link || w.zh?.link) || '';
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
   const figs = pics(p).map(f => `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
+  for (const f of PX(p)) figs.push(`<figure><img src="${esc(f.src)}" alt="${esc(f.alt || p.name_en)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${T('图片：', 'Photo: ')}${esc(f.by)} / Pexels</a></figcaption></figure>`);
   if (gi) figs.push(`<figure><img src="${esc(gi)}" alt="${esc(p.name_zh || p.name_en)}"><figcaption><a href="${esc(link)}" target="_blank" rel="noopener">${T('图片：维基百科', 'Photo: Wikipedia')}</a></figcaption></figure>`);
   if (!figs.length) figs.push(`<figure><div class="ph" style="--c:${col(p)}">${pin(p)}</div></figure>`);
   const mine = p.kind === 'like' && who && !p['liked_' + who] && p.added_by !== who;
@@ -436,7 +527,7 @@ const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1;
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, p = places.find(q => q.id === cur);
   try {
-    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (map?.isStyleLoaded()) labels() }
+    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
     else if (d.open) open(d.open);
     else if (d.chip) { off[d.chip] = !off[d.chip]; draw() }
@@ -448,7 +539,11 @@ document.addEventListener('click', async e => {
     else if ('bulk' in d) { draft = null; bulkForm(); $('sheet').scrollTop = 0 }
     else if ('bback' in d) { bulk.rows = null; bulkForm() }
     else if ('bsave' in d) await bulkSave(b);
-    else if (d.want) await wantIdea(p, +d.want, b);
+    else if (d.want) await wantIdea(ideas.get(p.id).see[+d.want], b);
+    else if (d.awant) await wantIdea(asking.see[+d.awant], b);
+    else if (d.aiwant) await wantIdea(asking.ai.places[+d.aiwant], b);
+    else if ('ask' in d) askOpen();
+    else if (d.try) { $('aq').value = d.try; askRun() }
     else if ('search' in d) search();
     else if (d.hit) choose(found[d.hit]);
     else if ('pick' in d) { grab(); if (map) picking(true); else toast('地图还没打开。', 'The map has not loaded yet.') }
@@ -469,6 +564,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault(); const b = e.target.querySelector('.go');
   if (e.target.id === 'pf') return save(e);
   if (e.target.id === 'bf') return bulkFind();
+  if (e.target.id === 'af') return askRun();
   if (e.target.id === 'lf') {
     b.disabled = true; const { error } = await sb.auth.signInWithPassword({ email: C.login, password: $('pw').value });
     if (!error) return enter();
