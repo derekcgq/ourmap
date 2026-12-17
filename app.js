@@ -22,7 +22,7 @@ const keys = p => p.kind !== 'like' ? [p.kind] : ['a', 'b'].filter(k => p['liked
 const col = p => `var(${KIND()[keys(p).at(-1)][2]})`;
 const shown = p => keys(p).some(k => !off[k]);
 const ICON = { been: 'M15 12h2.500v21h-2.500zM17.500 13h14l-3.500 4.500 3.500 4.500h-14z', like: 'M23 31l-8-8a5 5 0 0 1 8-6a5 5 0 0 1 8 6z', want: 'M23 12l3 7 7 .6-5.4 4.7 1.7 7.1-6.3-3.8-6.3 3.8 1.7-7.1-5.4-4.7 7-.6z', trip: 'M13 24h20l-4 7H17zM22 11v11h-8zM24 13v9h7z' };
-const pin = p => `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="${col(p)}" stroke="#fff" stroke-width="2.5"/>${keys(p).length > 1 ? '<path d="M23 54C28 44 42 36 42 22A19 19 0 0 0 23 3z" fill="var(--me)"/>' : ''}<path d="${ICON[p.kind]}" fill="#fff"/>${p.visited_on ? '<circle cx="39" cy="8" r="9" fill="#fff" stroke="#c2315f" stroke-width="2"/><path d="M35 8l3 3 5-6" fill="none" stroke="#c2315f" stroke-width="2.5"/>' : ''}</svg>`;
+const pin = p => `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="${col(p)}" stroke="#fff" stroke-width="2.5"/>${keys(p).length > 1 ? '<path d="M23 54C28 44 42 36 42 22A19 19 0 0 0 23 3z" fill="var(--me)"/>' : ''}<path d="${ICON[p.kind]}" fill="#fff"/>${p.visited_on ? '<circle cx="39" cy="8" r="9" fill="#fff" stroke="#1f5f6b" stroke-width="2"/><path d="M35 8l3 3 5-6" fill="none" stroke="#1f5f6b" stroke-width="2.5"/>' : ''}</svg>`;
 const today = () => { const t = new Date(); return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-') };
 
 let tt; const toast = (a, b) => { $('toast').textContent = T(a, b); $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 4000) };
@@ -165,7 +165,7 @@ function near(p) {
   const v = ideas.get(p.id); if (!v) { findIdeas(p); return near(p) }
   const eatUrl = inCN(p) ? `https://uri.amap.com/search?keyword=${encodeURIComponent('美食')}&center=${p.lng},${p.lat}` : `https://www.google.com/maps/search/restaurants/@${p.lat},${p.lng},14z`;
   const wait = v.busy ? `<p class="src">${T('正在找图片和介绍…', 'Finding photos and details…')}</p>` : '';
-  return `<section class="near"><h3>附近好玩的 · Places to see nearby</h3>${v.see.length ? `<div class="row2" data-row="see" tabindex="0">${v.see.map((o, i) => idea(o, i)).join('')}</div>` : v.busy ? '' : `<p class="src">${T('暂时没找到推荐。', 'No suggestions found yet.')}</p>`}${wait}
+  return `<section class="near"><h3>附近景点 · Places to see nearby</h3>${v.see.length ? `<div class="row2" data-row="see" tabindex="0">${v.see.map((o, i) => idea(o, i)).join('')}</div>` : v.busy ? '' : `<p class="src">${T('暂时没找到推荐。', 'No suggestions found yet.')}</p>`}${wait}
 <h3>当地美食 · Local food</h3>${v.eat.length ? `<div class="row2" data-row="eat" tabindex="0">${v.eat.map((o, i) => idea(o, i, true)).join('')}</div>` : ''}<a class="btn" href="${esc(eatUrl)}" target="_blank" rel="noopener">找附近的餐厅<small>Find restaurants nearby</small></a>
 <p class="src">${T('图片和介绍来自维基百科，去之前请先确认开放时间。', 'Photos and details from Wikipedia. Check opening times before you go.')}</p></section>`;
 }
@@ -175,7 +175,7 @@ async function wantIdea(p, i, b) {
   if (o.lat == null && o.wiki_en) { await pages('en', [o.wiki_en]).catch(() => {}); const e = W('en', o.wiki_en); if (e?.lat != null) { o.lat = e.lat; o.lng = e.lng } }
   if (o.lat == null) { const h = (await osm(o.name_zh, 1))[0]; if (h) { o.lat = +h.lat; o.lng = +h.lon } }
   if (o.lat == null) { toast('找不到准确位置，可以用“添加”在地图上选。', "Couldn't find the exact spot. Use Add to choose it on the map."); return card() }
-  const r = ok(await sb.from('places').insert(fresh(o, 'want', who)).select()); places.push(...r); draw(); toast('加到“想一起去”了！', 'Added to Go together!');
+  const r = ok(await sb.from('places').insert(fresh(o, 'want', who)).select()); places.push(...r); draw(); toast('已加到“想一起去”', 'Added to Go together');
 }
 
 /* ---------- add a whole list ---------- */
@@ -218,7 +218,7 @@ async function bulkFind() {
 }
 async function bulkSave(btn) {
   btn.disabled = true; const b = bulk, v = b.rows.filter(r => r.on).map(r => fresh(r, b.kind, b.by, r.note ? { [cjk(r.note) ? 'why_zh' : 'why_en']: r.note } : {}));
-  const r = ok(await sb.from('places').insert(v.map(x => ({ why_zh: '', why_en: '', ...x }))).select()); places.push(...r); bulk = null; shut(); tab = 'map'; draw(); toast(`加好了 ${r.length} 个地点！`, `Added ${r.length} places!`);
+  const r = ok(await sb.from('places').insert(v.map(x => ({ why_zh: '', why_en: '', ...x }))).select()); places.push(...r); bulk = null; shut(); tab = 'map'; draw(); toast(`已添加 ${r.length} 个地点`, `Added ${r.length} places`);
   if (map && r.length) { const bb = new maplibregl.LngLatBounds(); r.forEach(p => bb.extend([p.lng, p.lat])); map.fitBounds(bb, { padding: { top: 90, bottom: 110, left: 46, right: 46 }, maxZoom: 13 }) }
 }
 
@@ -277,7 +277,7 @@ const thumb = p => { const f = pics(p)[0], u = f ? urls.get(f.path).url : wimg(p
 const list = () => {
   const v = places.filter(shown);
   $('list').innerHTML = v.length ? v.map(p => `<button data-open="${p.id}" style="--c:${col(p)}">${thumb(p)}<span><b>${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</b><small>${esc(T(p.name_en, p.name_zh))}</small><small>${esc(nm(p.added_by))}</small></span>${p.visited_on ? '<b style="color:var(--rose)">✓</b>' : '<i class="dot"></i>'}</button>`).join('')
-    : `<p class="empty">${places.length ? T('这些分类里还没有地点。', 'No places in these groups.') : T('还没有地点。点“添加”，放上第一个想一起去的地方吧。', 'No places yet. Tap Add to put in the first one.')}</p>`;
+    : `<p class="empty">${places.length ? T('这些分类里还没有地点。', 'No places in these groups.') : T('还没有地点。点“添加”开始。', 'No places yet. Tap Add to put in the first one.')}</p>`;
 };
 function draw() {
   document.documentElement.lang = zh ? 'zh-CN' : 'en';
@@ -297,7 +297,7 @@ const X = '<button class="x" data-shut aria-label="关闭 Close">×</button>';
 const sec = (a, b, x, y) => x || y ? `<h3>${a} · ${b}</h3><p>${two(x, y)}</p>` : '';
 function card() {
   const p = places.find(q => q.id === cur); if (!p) return shut();
-  const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? ['我们都喜欢', 'We both love it'] : K[ks[0]];
+  const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? ['两人都喜欢', 'Both of us like it'] : K[ks[0]];
   const az = p.about_zh || w.zh?.text, ae = p.about_en || w.en?.text, wl = (zh ? w.zh?.link || w.en?.link : w.en?.link || w.zh?.link) || '';
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
   const figs = pics(p).map(f => `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
@@ -310,8 +310,8 @@ function card() {
 <div class="tag"><span style="--c:${col(p)}"><i class="dot"></i>${esc(c[0])} ${esc(c[1])}</span><span>${T('添加：', 'Added by ')}${esc(nm(p.added_by))}</span>${p.again === null ? '' : `<span>${p.again ? '会再去 Would go again' : '去一次就好 Once is enough'}</span>`}</div>
 ${az || ae ? `<p>${two(az, ae)}</p>` : ''}${usesWiki ? `<a class="src" href="${esc(link)}" target="_blank" rel="noopener">${T('介绍来自维基百科', 'From Wikipedia')} (CC BY-SA)</a>` : ''}
 ${sec('为什么', 'Why', p.why_zh, p.why_en)}${sec('想做什么', 'What to do', p.todo_zh, p.todo_en)}
-<div class="acts"><button class="btn go wide ${p.visited_on ? 'done' : ''}" data-visit aria-pressed="${!!p.visited_on}">${p.visited_on ? `✓ 一起去过<small>Visited together · ${esc(p.visited_on)}</small>` : '一起去过了！<small>Mark as visited together</small>'}</button>
-${mine ? '<button class="btn wide" data-metoo>我也喜欢<small>I love it too</small></button>' : ''}
+<div class="acts"><button class="btn go wide ${p.visited_on ? 'done' : ''}" data-visit aria-pressed="${!!p.visited_on}">${p.visited_on ? `✓ 一起去过<small>Visited together · ${esc(p.visited_on)}</small>` : '标记为一起去过<small>Mark as visited together</small>'}</button>
+${mine ? '<button class="btn wide" data-metoo>我也喜欢<small>I like it too</small></button>' : ''}
 <label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '上传照片<small>Add photos</small>'}<input id="file" type="file" accept="image/*" multiple ${busy ? 'disabled' : ''}></label>
 <a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">怎么去<small>Directions</small></a>
 <button class="btn" data-edit>修改<small>Edit</small></button><button class="btn" data-del>删除地点<small>Delete place</small></button></div>${near(p)}</div>`;
@@ -322,7 +322,7 @@ function open(id) { cur = id; mode = 'card'; card(); $('sheet').classList.add('o
 function shut() { cur = null; mode = null; draft = null; $('sheet').classList.remove('open'); pins() }
 
 /* ---------- add / edit ---------- */
-const KINDS = [['like', '去过，喜欢', 'Loved it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip']];
+const KINDS = [['like', '去过，喜欢', 'Liked it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip']];
 const F = ['name_zh', 'name_en', 'about_zh', 'about_en', 'why_zh', 'why_en', 'todo_zh', 'todo_en'];
 const radios = (n, v, o) => o.map(([k, a, b]) => `<label><input type="radio" name="${n}" value="${k}" ${String(v) === k ? 'checked' : ''}><span>${esc(a)}${b ? `<small>${esc(b)}</small>` : ''}</span></label>`).join('');
 const box = (k, a, b, area) => `<label class="f"><span>${a} <small>${b}</small></span>${area ? `<textarea id="f-${k}" maxlength="1000">${esc(draft[k])}</textarea>` : `<input id="f-${k}" maxlength="120" value="${esc(draft[k])}">`}</label>`;
@@ -335,11 +335,11 @@ function form(hits = '') {
 ${box('name_zh', '中文名', 'Chinese name')}${box('name_en', '英文名', 'English name')}
 <fieldset class="seg four"><legend>类型 Type</legend>${radios('kind', d.kind, KINDS)}</fieldset>
 <fieldset class="seg"><legend>谁加的 Added by</legend>${radios('added_by', d.added_by, [['a', nm('a')], ['b', nm('b')]])}</fieldset>
-${box('why_zh', '为什么喜欢或想去', 'Why (in Chinese)', 1)}${box('todo_zh', '想在那里做什么', 'What to do (in Chinese)', 1)}
-${box('why_en', '为什么（英文）', 'Why (in English)', 1)}${box('todo_en', '想做什么（英文）', 'What to do (in English)', 1)}
-<fieldset class="seg"><legend>会再去吗 Go again?</legend>${radios('again', d.again === null ? 'null' : d.again, [['true', '会', 'Yes'], ['false', '不会', 'No'], ['null', '还没想好', 'Not sure']])}</fieldset>
+${box('why_zh', '为什么喜欢或想去', 'Why', 1)}${box('todo_zh', '想做什么', 'What to do', 1)}
+<details ${d.why_en || d.todo_en || d.about_zh || d.about_en || d.visited_on || d.again !== null ? 'open' : ''}><summary>更多选项 <small>More options</small></summary><div class="more"><fieldset class="seg"><legend>会再去吗 Go again?</legend>${radios('again', d.again === null ? 'null' : d.again, [['true', '会', 'Yes'], ['false', '不会', 'No'], ['null', '还没想好', 'Not sure']])}</fieldset>
 <label class="f"><span>一起去过的日期 <small>Date visited together</small></span><input id="f-visited_on" type="date" value="${esc(d.visited_on || '')}"></label>
-<details><summary>自己写介绍 Write your own description</summary><br>${box('about_zh', '介绍（中文）', 'Leave empty to use Wikipedia', 1)}${box('about_en', '介绍（英文）', 'Description in English', 1)}</details>
+${box('why_en', '为什么（英文）', 'Why (in English)', 1)}${box('todo_en', '想做什么（英文）', 'What to do (in English)', 1)}
+${box('about_zh', '介绍（中文）', 'Leave empty to use Wikipedia', 1)}${box('about_en', '介绍（英文）', 'Description in English', 1)}</div></details>
 <p class="bad" id="ferr" role="alert"></p><button class="btn go">保存<small>Save</small></button></form></div>`;
   $('sheet').classList.add('open');
 }
@@ -389,7 +389,7 @@ async function save(e) {
 function picking(on) {
   $('pick').hidden = !on; $('tabs').hidden = on; $('jump').hidden = on;
   if (on) { tab = 'map'; draw(); $('jump').hidden = true; $('sheet').classList.remove('open'); if (draft.lat != null) map.jumpTo({ center: [draft.lng, draft.lat], zoom: Math.max(map.getZoom(), 14) });
-    $('pick').innerHTML = `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="#43182b" stroke="#fff" stroke-width="2.5"/></svg><div><button class="btn" data-pickno>取消<small>Cancel</small></button><button class="btn go" data-pickok>就是这里<small>Use this spot</small></button></div>` }
+    $('pick').innerHTML = `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="#1d2b33" stroke="#fff" stroke-width="2.5"/></svg><div><button class="btn" data-pickno>取消<small>Cancel</small></button><button class="btn go" data-pickok>就是这里<small>Use this spot</small></button></div>` }
   else { draw(); form() }
 }
 
@@ -418,7 +418,7 @@ async function upload(files) {
 
 /* ---------- sign-in, names ---------- */
 const gate = h => { $('gate').innerHTML = h; $('gate').querySelector('input')?.focus() };
-const lock = m => gate(`<form id="lf"><h2>一起去的地图</h2><p>只有我们能看到的小地图。<br>A little map just for us.</p><label class="f"><span>我们的暗号 <small>Our passcode</small></span><input id="pw" type="password" autocomplete="current-password" required></label><p class="bad" role="alert">${esc(m || '')}</p><button class="btn go">进去<small>Open</small></button></form>`);
+const lock = m => gate(`<form id="lf"><h2>一起去的地图</h2><label class="f"><span>密码 <small>Passcode</small></span><input id="pw" type="password" autocomplete="current-password" required></label><p class="bad" role="alert">${esc(m || '')}</p><button class="btn go">进入<small>Open</small></button></form>`);
 const askNames = () => gate(`<form id="nf"><h2>${two('我们是谁', 'Who we are')}</h2><label class="f"><span>蓝色的名字 <small>Name for blue pins</small></span><input id="na" maxlength="40" required value="${esc(names?.name_a)}"></label><label class="f"><span>粉色的名字 <small>Name for pink pins</small></span><input id="nb" maxlength="40" required value="${esc(names?.name_b)}"></label><button class="btn go">保存<small>Save</small></button></form>`);
 const askWho = () => gate(`<form><h2>${two('你是谁？', 'Who are you?')}</h2><button type="button" class="btn" data-who="a">${esc(nm('a'))}</button><button type="button" class="btn" data-who="b">${esc(nm('b'))}</button></form>`);
 function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
@@ -469,7 +469,7 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'lf') {
     b.disabled = true; const { error } = await sb.auth.signInWithPassword({ email: C.login, password: $('pw').value });
     if (!error) return enter();
-    lock(error.status === 400 ? '暗号不对，再试一次。 Wrong passcode, try again.' : '连不上，请稍后再试。 Could not connect, try again shortly.');
+    lock(error.status === 400 ? '密码不对，请再试一次。 Wrong passcode, please try again.' : '连不上，请稍后再试。 Could not connect, try again shortly.');
   }
   if (e.target.id === 'nf') { b.disabled = true; try { names = ok(await sb.from('settings').upsert({ id: 1, name_a: $('na').value.trim(), name_b: $('nb').value.trim() }).select())[0]; next() } catch (x) { b.disabled = false; oops(x) } }
 });
