@@ -1,4 +1,4 @@
-:root{color-scheme:light;--rose:#c2315f;--ink:#43182b;--soft:#7d4d62;--sea:#c9e4ee;--blush:#ffe6ea;--her:#ec5f9a;--me:#2f6fd0;--want:#d92b2b;--trip:#1f8f63;--serif:"Songti SC","STSong","Noto Serif SC",serif}
+:root{color-scheme:light;--rose:#c2315f;--ink:#43182b;--soft:#7d4d62;--sea:#c9e4ee;--blush:#ffe6ea;--her:#ec5f9a;--me:#2f6fd0;--want:#d92b2b;--trip:#1f8f63;--been:#7d58b0;--serif:"Songti SC","STSong","Noto Serif SC",serif}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -68,6 +68,7 @@ input,textarea{font:inherit;font-size:16px;font-weight:400;color:var(--ink);back
 textarea{min-height:70px;resize:vertical}
 .row{display:grid;grid-template-columns:1fr auto;gap:8px}.row .btn{min-height:46px!important;width:auto}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;border:0;margin:0;padding:0}
+.seg.four{grid-auto-flow:row;grid-template-columns:1fr 1fr}
 .seg legend{font-size:14px;font-weight:600;padding:0 0 4px}
 .seg label{position:relative;cursor:pointer}
 .seg input{position:absolute;opacity:0;inset:0;min-height:0}

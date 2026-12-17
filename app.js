@@ -15,12 +15,13 @@ const nm = k => (names && names['name_' + k]) || (k === 'a' ? 'A' : 'B');
 const KIND = () => ({
   a: [nm('a') + '喜欢的', nm('a') + "'s favourites", '--me'],
   b: [nm('b') + '喜欢的', nm('b') + "'s favourites", '--her'],
+  been: ['去过的地方', 'Been there', '--been'],
   want: ['想一起去', 'Go together', '--want'],
   trip: ['周边小旅行', 'Nearby trips', '--trip'] });
 const keys = p => p.kind !== 'like' ? [p.kind] : ['a', 'b'].filter(k => p['liked_' + k]).concat(p.liked_a || p.liked_b ? [] : [p.added_by]);
 const col = p => `var(${KIND()[keys(p).at(-1)][2]})`;
 const shown = p => keys(p).some(k => !off[k]);
-const ICON = { like: 'M23 31l-8-8a5 5 0 0 1 8-6a5 5 0 0 1 8 6z', want: 'M23 12l3 7 7 .6-5.4 4.7 1.7 7.1-6.3-3.8-6.3 3.8 1.7-7.1-5.4-4.7 7-.6z', trip: 'M13 24h20l-4 7H17zM22 11v11h-8zM24 13v9h7z' };
+const ICON = { been: 'M15 12h2.500v21h-2.500zM17.500 13h14l-3.500 4.500 3.500 4.500h-14z', like: 'M23 31l-8-8a5 5 0 0 1 8-6a5 5 0 0 1 8 6z', want: 'M23 12l3 7 7 .6-5.4 4.7 1.7 7.1-6.3-3.8-6.3 3.8 1.7-7.1-5.4-4.7 7-.6z', trip: 'M13 24h20l-4 7H17zM22 11v11h-8zM24 13v9h7z' };
 const pin = p => `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="${col(p)}" stroke="#fff" stroke-width="2.5"/>${keys(p).length > 1 ? '<path d="M23 54C28 44 42 36 42 22A19 19 0 0 0 23 3z" fill="var(--me)"/>' : ''}<path d="${ICON[p.kind]}" fill="#fff"/>${p.visited_on ? '<circle cx="39" cy="8" r="9" fill="#fff" stroke="#c2315f" stroke-width="2"/><path d="M35 8l3 3 5-6" fill="none" stroke="#c2315f" stroke-width="2.5"/>' : ''}</svg>`;
 const today = () => { const t = new Date(); return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-') };
 
@@ -88,6 +89,7 @@ async function startMap() {
     const far = () => $('map').classList.toggle('far', map.getZoom() < 7.5); map.on('zoom', far);
     map.on('click', () => { if (mode === 'card') shut() });
     draw();
+    if (places.length && !places.some(p => p.lng > 103.5 && p.lng < 104.1 && p.lat > 1.15 && p.lat < 1.5)) jumpTo('all');
   } catch (e) { console.error(e); map = null; fail() }
 }
 function pins() {
@@ -131,7 +133,7 @@ function draw() {
   $('prog').textContent = T(`一起去过 ${v} / ${places.length}`, `Visited together ${v} / ${places.length}`);
   const sx = $('chips').scrollLeft;
   $('chips').innerHTML = Object.entries(KIND()).map(([k, c]) => `<button data-chip="${k}" aria-pressed="${!off[k]}" style="--c:var(${c[2]})"><i class="dot"></i><span>${two(c[0], c[1])}</span></button>`).join(''); $('chips').scrollLeft = sx;
-  $('jump').innerHTML = [['sg', '新加坡', 'Singapore'], ['near', '周边', 'Nearby'], ['cn', '中国', 'China']].map(([k, a, b]) => `<button data-jump="${k}">${T(a, b)}</button>`).join('');
+  $('jump').innerHTML = [['all', '全部', 'All'], ['sg', '新加坡', 'Singapore'], ['near', '周边', 'Nearby'], ['cn', '中国', 'China']].map(([k, a, b]) => `<button data-jump="${k}">${T(a, b)}</button>`).join('');
   $('tabs').innerHTML = [['map', '地图', 'Map'], ['list', '列表', 'List']].map(([k, a, b]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${a} <small>${b}</small></button>`).join('') + `<button class="add" data-add>＋ 添加 <small>Add</small></button>`;
   $('map').style.visibility = tab === 'map' ? '' : 'hidden'; $('jump').hidden = tab !== 'map'; $('list').hidden = tab !== 'list';
   pins(); list(); if (mode === 'card') card(); wikiAll();
@@ -174,7 +176,7 @@ function form(hits = '') {
 <div class="hits" id="hits">${hits}</div>
 <button type="button" class="btn" data-pick>${d.lat != null ? '✓ 位置已选好，点这里调整<small>Location set. Tap to adjust</small>' : '或者在地图上选位置<small>Or choose it on the map</small>'}</button>
 ${box('name_zh', '中文名', 'Chinese name')}${box('name_en', '英文名', 'English name')}
-<fieldset class="seg"><legend>类型 Type</legend>${radios('kind', d.kind, [['like', '去过，喜欢', 'Loved it'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip']])}</fieldset>
+<fieldset class="seg four"><legend>类型 Type</legend>${radios('kind', d.kind, [['like', '去过，喜欢', 'Loved it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip']])}</fieldset>
 <fieldset class="seg"><legend>谁加的 Added by</legend>${radios('added_by', d.added_by, [['a', nm('a')], ['b', nm('b')]])}</fieldset>
 ${box('why_zh', '为什么喜欢或想去', 'Why (in Chinese)', 1)}${box('todo_zh', '想在那里做什么', 'What to do (in Chinese)', 1)}
 ${box('why_en', '为什么（英文）', 'Why (in English)', 1)}${box('todo_en', '想做什么（英文）', 'What to do (in English)', 1)}
