@@ -15,10 +15,11 @@ const nm = k => (names && names['name_' + k]) || (k === 'a' ? 'A' : 'B');
 const KIND = () => ({
   a: [nm('a') + '喜欢的', nm('a') + "'s favourites", '--me'],
   b: [nm('b') + '喜欢的', nm('b') + "'s favourites", '--her'],
-  been: ['去过的地方', 'Been there', '--been'],
+  been_a: [nm('a') + '去过的', nm('a') + ' has been', '--been-a'],
+  been_b: [nm('b') + '去过的', nm('b') + ' has been', '--been-b'],
   want: ['想一起去', 'Go together', '--want'],
   trip: ['周边小旅行', 'Nearby trips', '--trip'] });
-const keys = p => p.kind !== 'like' ? [p.kind] : ['a', 'b'].filter(k => p['liked_' + k]).concat(p.liked_a || p.liked_b ? [] : [p.added_by]);
+const keys = p => p.kind === 'been' ? ['been_' + p.added_by] : p.kind !== 'like' ? [p.kind] : ['a', 'b'].filter(k => p['liked_' + k]).concat(p.liked_a || p.liked_b ? [] : [p.added_by]);
 const col = p => `var(${KIND()[keys(p).at(-1)][2]})`;
 const shown = p => keys(p).some(k => !off[k]);
 const ICON = { been: 'M15 12h2.500v21h-2.500zM17.500 13h14l-3.500 4.500 3.500 4.500h-14z', like: 'M23 31l-8-8a5 5 0 0 1 8-6a5 5 0 0 1 8 6z', want: 'M23 12l3 7 7 .6-5.4 4.7 1.7 7.1-6.3-3.8-6.3 3.8 1.7-7.1-5.4-4.7 7-.6z', trip: 'M13 24h20l-4 7H17zM22 11v11h-8zM24 13v9h7z' };
