@@ -329,7 +329,7 @@ function bulkForm() {
   }
   $('sheet').classList.add('open');
 }
-function bulkGrab() { if (!$('bf')) return; bulk.text = $('b-text').value; const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; bulk.kind = r('b-kind'); bulk.date = $('b-date').value; bulk.by = r('b-by') }
+function bulkGrab() { if (!$('bf')) return; bulk.text = $('b-text').value; const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; bulk.kind = r('b-kind'); bulk.date = $('b-date').value || NODATE; bulk.by = r('b-by') }
 async function bulkFind() {
   bulkGrab(); const b = bulk, all = split(b.text), er = (x, y) => $('berr').textContent = T(x, y);
   if (!all.length) return er('请先写上地点。', 'Please add some places first.');
@@ -438,7 +438,7 @@ function card() {
 <div class="tag"><span style="--c:${col(p)}"><i class="dot"></i>${esc(c[0])} ${esc(c[1])}</span><span>${T('添加：', 'Added by ')}${esc(nm(p.added_by))}</span>${p.again === null ? '' : `<span>${p.again ? '会再去 Would go again' : '去一次就好 Once is enough'}</span>`}</div>
 ${az || ae ? `<p>${two(az, ae)}</p>` : ''}${usesWiki ? `<a class="src" href="${esc(link)}" target="_blank" rel="noopener">${T('介绍来自维基百科', 'From Wikipedia')} (CC BY-SA)</a>` : ''}
 ${sec('为什么', 'Why', p.why_zh, p.why_en)}${sec('想做什么', 'What to do', p.todo_zh, p.todo_en)}
-<div class="acts"><button class="btn go wide ${p.visited_on ? 'done' : ''}" data-visit aria-pressed="${!!p.visited_on}">${p.visited_on ? `✓ 一起去过<small>Visited together · ${esc(p.visited_on)}</small>` : '标记为一起去过<small>Mark as visited together</small>'}</button>
+<div class="acts"><button class="btn go wide ${p.visited_on ? 'done' : ''}" data-visit aria-pressed="${!!p.visited_on}">${p.visited_on ? `✓ 一起去过<small>Visited together${p.visited_on === NODATE ? T('，日期未填', ', date not set') : ' · ' + esc(p.visited_on)}</small>` : '标记为一起去过<small>Mark as visited together</small>'}</button>
 ${mine ? '<button class="btn wide" data-metoo>我也喜欢<small>I like it too</small></button>' : ''}
 <label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '上传照片<small>Add photos</small>'}<input id="file" type="file" accept="image/*" multiple ${busy ? 'disabled' : ''}></label>
 <a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">怎么去<small>Directions</small></a>
@@ -451,7 +451,8 @@ function shut() { cur = null; mode = null; draft = null; $('sheet').classList.re
 
 /* ---------- add / edit ---------- */
 const KINDS = [['like', '去过，喜欢', 'Liked it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip'], ['together', '一起去过', 'Been there together']];
-const dateBox = (id, on, v) => `<label class="f when" ${on ? '' : 'hidden'}><span>哪天一起去的 <small>Date we went</small></span><input id="${id}" type="date" max="${today()}" value="${esc(v || today())}"></label>`;
+const NODATE = '1900-01-01';                                              // been together, day not filled in yet
+const dateBox = (id, on, v) => `<label class="f when" ${on ? '' : 'hidden'}><span>哪天一起去的 <small>Date we went</small></span><input id="${id}" type="date" max="${today()}" value="${v === NODATE ? '' : esc(v || today())}"></label>`;
 const F = ['name_zh', 'name_en', 'about_zh', 'about_en', 'why_zh', 'why_en', 'todo_zh', 'todo_en'];
 const radios = (n, v, o) => o.map(([k, a, b]) => `<label><input type="radio" name="${n}" value="${k}" ${String(v) === k ? 'checked' : ''}><span>${esc(a)}${b ? `<small>${esc(b)}</small>` : ''}</span></label>`).join('');
 const box = (k, a, b, area) => `<label class="f"><span>${a} <small>${b}</small></span>${area ? `<textarea id="f-${k}" maxlength="1000">${esc(draft[k])}</textarea>` : `<input id="f-${k}" maxlength="120" value="${esc(draft[k])}">`}</label>`;
@@ -475,7 +476,7 @@ ${box('about_zh', '介绍（中文）', 'Leave empty to use Wikipedia', 1)}${box
 function grab() {
   if (!$('pf')) return; for (const k of F) draft[k] = $('f-' + k).value.trim();
   draft.q = $('f-q').value.trim(); 
-  const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; draft.sel = r('kind'); if (draft.sel !== 'together') draft.kind = draft.sel; draft.visited_on = draft.sel === 'together' ? $('f-visited_on').value || today() : null; draft.added_by = r('added_by'); draft.again = { true: true, false: false }[r('again')] ?? null;
+  const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; draft.sel = r('kind'); if (draft.sel !== 'together') draft.kind = draft.sel; draft.visited_on = draft.sel === 'together' ? $('f-visited_on').value || NODATE : null; draft.added_by = r('added_by'); draft.again = { true: true, false: false }[r('again')] ?? null;
 }
 let found = [];
 async function search() {
