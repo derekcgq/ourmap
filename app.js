@@ -135,7 +135,7 @@ const fresh = (o, kind, by, v = {}) => ({ name_zh: o.name_zh, name_en: o.name_en
 /* ---------- nearby ideas: sights and food ---------- */
 const ideas = new Map();
 const DULL = /站$|车厂|[中小]学|学院|大学|学校|医院|大[厦廈]|酒店|电信|電信|能源|公司|集团|银行|銀行|[领領]事[馆館]|大使[馆館]|机场$|機場$|理事会|高速|隧道|地铁|地鐵|选区|選區|街道$|社区|监狱|工业|事件|空难|火灾|地震|线$|線$|航空|电视|電視|广播|法院|警察|派出所/;
-const item = (s, food) => { const [a, b, t, c] = s.split('|'), [lat, lng] = (c || '').split(',').map(Number); return { name_zh: a, name_en: b, wiki_zh: food && t === '' ? '' : t || a, wiki_en: '', lat: c ? lat : null, lng: c ? lng : null } };
+const item = (s, food) => { const [a, b, t, c] = s.split('|'), [lat, lng] = (c || '').split(',').map(Number); return { name_zh: a, name_en: b, wiki_zh: t === '-' || (food && t === '') ? '' : t || a, wiki_en: '', lat: c ? lat : null, lng: c ? lng : null } };
 const guide = p => (window.OURMAP_GUIDE || []).filter(g => km(p.lat, p.lng, g[1], g[2]) < g[3]).sort((a, b) => a[3] - b[3])[0];
 async function findIdeas(p) {
   if (ideas.has(p.id)) return; const v = { see: [], eat: [], busy: true }; ideas.set(p.id, v);
@@ -143,6 +143,7 @@ async function findIdeas(p) {
   if (g) { v.see = g[4].split(';').map(x => item(x)).filter(o => !same(o)); v.eat = g[5].split(';').map(x => item(x, true)) }
   try {
     await pages('zh', [...v.see, ...v.eat].map(o => o.wiki_zh));
+    for (const o of v.see) { const w = W('zh', o.wiki_zh); if (w?.lat != null && km(w.lat, w.lng, g[1], g[2]) > g[3] + 150) o.wiki_zh = '' }   // same name, wrong place
     if (!g || g[3] < 150) {                                               // add well-known places within 10 km
       const q = (await get(api('zh', { generator: 'geosearch', ggscoord: p.lat + '|' + p.lng, ggsradius: 10000, ggslimit: 50, prop: 'pageimages|langlinks', piprop: 'name', pilimit: 50, lllimit: 500 }))).query;
       const top = (q?.pages || []).filter(x => x.pageimage && !DULL.test(x.title) && !/\.svg$/i.test(x.pageimage)).sort((a, b) => (b.langlinks?.length || 0) - (a.langlinks?.length || 0)).slice(0, 10).map(x => x.title);
