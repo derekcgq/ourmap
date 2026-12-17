@@ -79,5 +79,6 @@ window.OURMAP_GUIDE = [
 ['Italy',42.3,12.5,640,'罗马斗兽场|Colosseum;威尼斯|Venice||45.4375,12.3358;佛罗伦萨大教堂|Florence Cathedral|聖母百花大教堂;阿马尔菲海岸|Amalfi Coast','披萨|Pizza;培根蛋面|Carbonara;意式冰淇淋|Gelato;提拉米苏|Tiramisu'],
 ['Finland',64.5,26,620,'罗瓦涅米圣诞老人村|Santa Claus Village, Rovaniemi|罗瓦涅米|66.5436,25.8473;芬兰堡|Suomenlinna;赫尔辛基主教座堂|Helsinki Cathedral','肉桂卷|Cinnamon buns;三文鱼汤|Salmon soup||;卡累利阿派|Karelian pasty;驯鹿肉|Sautéed reindeer||'],
 ['Canada',58,-100,2700,'尼亚加拉瀑布|Niagara Falls;班夫国家公园|Banff National Park||51.1784,-115.5708;史丹利公园|Stanley Park, Vancouver|史丹利公園|49.3017,-123.1417;魁北克旧城|Old Quebec||46.8123,-71.2080','肉汁奶酪薯条|Poutine;枫糖浆|Maple syrup;蒙特利尔熏肉|Montreal smoked meat||;牛油挞|Butter tart||'],
+['Sydney',-33.8688,151.2093,60,'悉尼歌剧院|Sydney Opera House;悉尼海港大桥|Sydney Harbour Bridge||-33.8523,151.2108;邦迪海滩|Bondi Beach||-33.8908,151.2743;达令港|Darling Harbour||-33.8723,151.1989;塔龙加动物园|Taronga Zoo||-33.8433,151.2411','悉尼生蚝|Sydney rock oysters||;肉派|Meat pie||;澳式白咖啡|Flat white;林明顿蛋糕|Lamington||'],
 ['Australia',-26,134,2400,'悉尼歌剧院|Sydney Opera House;大堡礁|Great Barrier Reef;大洋路|Great Ocean Road||-38.6800,143.3900;乌鲁鲁|Uluru|烏魯魯','肉派|Meat pie||;林明顿蛋糕|Lamington||;帕夫洛娃蛋糕|Pavlova;澳式白咖啡|Flat white']
 ];
