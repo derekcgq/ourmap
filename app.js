@@ -57,11 +57,11 @@ async function patch(p, v) { const r = ok(await sb.from('places').update(v).eq('
 
 /* Wikipedia: many titles per request, remembered on this phone for 30 days */
 let wikiStop = 0;
-try { const c = JSON.parse(keep.get('wiki3') || '{}'), old = Date.now() - 2592e6; for (const [k, v] of Object.entries(c)) if (v.t > old) wiki.set(k, v) } catch {}
-let wt; const wikiKeep = () => { clearTimeout(wt); wt = setTimeout(() => keep.set('wiki3', JSON.stringify(Object.fromEntries([...wiki].slice(-700)))), 800) };
+try { const c = JSON.parse(keep.get('wiki4') || '{}'), old = Date.now() - 2592e6; for (const [k, v] of Object.entries(c)) if (v.t > old) wiki.set(k, v) } catch {}
+let wt; const wikiKeep = () => { clearTimeout(wt); wt = setTimeout(() => keep.set('wiki4', JSON.stringify(Object.fromEntries([...wiki].slice(-700)))), 800) };
 const get = async u => { const r = await fetch(u); if (r.status === 429) { wikiStop = Date.now() + 12e4; throw Error('busy') } if (!r.ok) throw Error(r.status); return r.json() };
 const api = (lang, q) => `https://${lang}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*', ...(lang === 'zh' ? { variant: 'zh-cn' } : {}), ...q });
-const PAGE = lang => ({ prop: 'extracts|pageimages|coordinates|langlinks|pageprops|info', exintro: 1, explaintext: 1, exsentences: 2, exlimit: 20, piprop: 'thumbnail', pithumbsize: 500, pilimit: 20, colimit: 20, lllang: lang === 'zh' ? 'en' : 'zh', lllimit: 20, ppprop: 'disambiguation', inprop: 'varianttitles' });
+const PAGE = lang => ({ prop: 'extracts|pageimages|coordinates|langlinks|pageprops|info', exintro: 1, explaintext: 1, exsentences: 2, exlimit: 20, piprop: 'thumbnail', pithumbsize: 960, pilimit: 20, colimit: 20, lllang: lang === 'zh' ? 'en' : 'zh', lllimit: 20, ppprop: 'disambiguation', inprop: 'varianttitles' });
 const pack = (lang, g) => g.missing || g.invalid || g.pageprops?.disambiguation !== undefined ? { t: Date.now(), none: 1 } : {
   t: Date.now(), title: g.title, name: (lang === 'zh' && g.varianttitles?.['zh-cn']) || g.title, text: (g.extract || '').trim(), img: g.thumbnail?.source || '', other: g.langlinks?.[0]?.title || '',
   lat: g.coordinates?.[0]?.lat ?? null, lng: g.coordinates?.[0]?.lon ?? null, link: `https://${lang}.m.wikipedia.org/wiki/${encodeURIComponent(g.title.replace(/ /g, '_'))}` };
@@ -79,6 +79,7 @@ async function pages(lang, titles) {
 const W = (lang, t) => { const w = t && wiki.get(lang + ':' + t); return w && !w.none ? w : null };
 const wk = p => ({ zh: W('zh', p.wiki_zh), en: W('en', p.wiki_en) });
 const https = u => u && u.startsWith('https://') ? u : '';
+const small = u => u.replace('/960px-', '/500px-');
 const wimg = p => { const w = wk(p); return https(w.en?.img) || https(w.zh?.img) };
 
 /* Pexels: nicer photos through our own members-only service; titles must name the place */
@@ -101,6 +102,28 @@ async function pexels(list) {
   pxBusy = false;
   if (got) { keep.set('px1', JSON.stringify(Object.fromEntries([...px].slice(-500)))); if (mode === 'card') card(); if (mode === 'ask') askDraw(); list0() }
 }
+/* Wikimedia Commons: reviewed "quality" photos, one request when a place is opened */
+const cm = new Map();
+try { const old = Date.now() - 2592e6; for (const [k, v] of Object.entries(JSON.parse(keep.get('cm1') || '{}'))) if (v.t > old) cm.set(k, v) } catch {}
+const plain = t => new DOMParser().parseFromString(t || '', 'text/html').body.textContent.trim().replace(/\s+/g, ' ');
+const flat = t => ' ' + (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+const cmKey = p => pxName(p).split(',')[0].replace(/ (ancient|old) town$/i, '').trim();
+const SCENE = /skyline|panorama|view|aerial|night|sunset|sunrise|old town|lake|beach|bay|bridge|temple|tower|mountain|harbou?r|river|street|square|garden|pagoda|village|landscape|from /i;
+const ODD = /aircraft|airbus|boeing|locomotive|\btrain|\btram|\bbus\b|\bcar\b|station|airport|portrait|\bmap\b|coin|stamp|painting|drawing|manuscript|beetle|butterfly|\bbird|\bfly\b|spider|lizard|frog|snake|specimen|mineral|fossil|bronze|statuette|interior|football|match|conference|\bship\b|19\d\d[- ]/i;
+async function commons(p) {
+  const k = cmKey(p); if (k.length < 3 || cm.has(p.id + k) || Date.now() < wikiStop) return;
+  cm.set(p.id + k, { t: Date.now(), p: [] });
+  const g = guide(p), a = g && g[3] <= 60 ? g[0].split(' and ')[0] : '', more = a && !flat(k).includes(flat(a)) && !flat(a).includes(flat(k)) ? ` "${a}"` : '';
+  try {
+    const q = (await get('https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*', generator: 'search', gsrnamespace: 6, gsrlimit: 30, gsrsearch: `"${k.replace(/"/g, '')}"${more} filetype:bitmap haswbstatement:P6731=Q63348069|P6731=Q63348049`, prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: 960, iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription' }))).query;
+    const found = (q?.pages || []).map(x => ({ i: x.imageinfo?.[0], n: x.title.replace(/^File:|\.\w+$/g, ''), o: x.index })).filter(x => x.i && https(x.i.thumburl) && x.i.width >= 1200 && x.i.width > x.i.height * 1.15 && !ODD.test(x.n) && flat(x.n + ' ' + plain(x.i.extmetadata?.ImageDescription?.value)).includes(flat(k)))
+      .map(x => ({ src: x.i.thumburl, by: plain(x.i.extmetadata?.Artist?.value).slice(0, 60) || 'Wikimedia Commons', lic: plain(x.i.extmetadata?.LicenseShortName?.value).slice(0, 30), url: x.i.descriptionurl, alt: x.n, good: SCENE.test(x.n), o: x.o }));
+    cm.set(p.id + k, { t: Date.now(), p: found.sort((x, y) => y.good - x.good || x.o - y.o).slice(0, 5) });
+    keep.set('cm1', JSON.stringify(Object.fromEntries([...cm].slice(-200))));
+  } catch (x) { cm.delete(p.id + k); console.warn(x); return }
+  if (cur === p.id && mode === 'card') card();
+}
+const CM = p => (cm.get(p.id + cmKey(p))?.p || []).filter(f => https(f.src) && https(f.url));
 const list0 = () => { if (ready && names) list() };
 let filling = false;
 async function wikiAll() {                                                // photos and descriptions fill themselves in
@@ -181,7 +204,7 @@ async function findIdeas(p) {
   if (cur === p.id && mode === 'card') card();
 }
 const idea = (o, i, food, at = 'data-want') => {
-  const w = W('zh', o.wiki_zh) || W('en', o.wiki_en), fx = https(w?.img) ? null : PX(o)[0], u = https(w?.img) || fx?.small, en = o.name_en || w?.other || '', has = !food && onMap({ ...o, wiki_zh: w?.title || o.wiki_zh });
+  const w = W('zh', o.wiki_zh) || W('en', o.wiki_en), fx = https(w?.img) ? null : PX(o)[0], u = small(https(w?.img) || '') || fx?.small, en = o.name_en || w?.other || '', has = !food && onMap({ ...o, wiki_zh: w?.title || o.wiki_zh });
   const pic = u ? `<img src="${esc(u)}" alt="" loading="lazy">` : `<span class="nopic" aria-hidden="true">${food ? '<svg viewBox="0 0 24 24"><path d="M3 11h18a9 9 0 0 1-5 8v1H8v-1a9 9 0 0 1-5-8zM8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M3 19l6-10 4 6 2-3 6 7z"/></svg>'}</span>`;
   const inner = `${pic}<b>${esc(T(o.name_zh, en || o.name_zh))}</b><small>${esc(T(en, o.name_zh))}</small>${o.area ? `<small class="area">${esc(o.area)}</small>` : ''}${o.why ? `<em>${esc(o.why)}</em>` : zh && w?.text && cjk(w.text) ? `<em>${esc(w.text)}</em>` : ''}${o.food ? `<em>${T('吃：', 'Eat: ')}${esc(o.food)}</em>` : ''}`;
   return `<div class="idea">${w ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${inner}</a>` : `<div>${inner}</div>`}${fx ? `<a class="credit" href="${esc(fx.url)}" target="_blank" rel="noopener">${esc(fx.by)} / Pexels</a>` : ''}${food ? '' : has ? '<span class="has">✓ 已在地图上<small>On our map</small></span>' : `<button ${at}="${i}">＋ 想一起去<small>Go together</small></button>`}</div>`;
@@ -204,7 +227,7 @@ async function wantIdea(it, b) {
 }
 
 /* ---------- search and ask ---------- */
-const asking = { q: '', see: null, eat: [], ai: null, busy: false, note: '', past: [], run: 0 }; let aiOff = false;
+const asking = { q: '', see: null, eat: [], ai: null, busy: false, note: '', past: [], run: 0 }; let aiOff = !C.ai;   // paid in-page AI stays off; people use their own Claude instead
 const THEME = [
   [/海边|海滩|沙滩|海岛|岛|beach|island|seaside/i, /滩|湾|岛|beach|island|\bbay\b/i], [/爬山|登山|山|hik|mountain/i, /山|岭|高原|mount|hill|peak/i],
   [/古镇|古城|老街|历史|old town|histor|ancient/i, /古镇|古城|老街|老城|城墙|故宫|old town|ancient|old street|fortress|castle|wall/i], [/寺|庙|教堂|temple|church/i, /寺|庙|教堂|宫|temple|cathedral|church/i],
@@ -232,12 +255,21 @@ function find(q) {                                                        // wor
   const top = (a, cap) => { const n = {}, seen = new Set(); return a.sort((x, y) => y.sc - x.sc).filter(o => !seen.has(o.name_zh) && seen.add(o.name_zh) && (n[o.g] = (n[o.g] || 0) + 1) <= (area.length ? 9 : 2)).slice(0, cap) };
   return { mine: places.filter(p => core.length > 1 && [p.name_zh, p.name_en, p.why_zh, p.why_en, p.todo_zh, p.todo_en].some(n => n && (n.toLowerCase().includes(core) || (n.length > 1 && l.includes(n.toLowerCase()))))).slice(0, 8), see: top(see, 10), eat: top(eat, 10) };
 }
+function askText(q) {                                                     // place names only: no names of people, notes or photos
+  const by = k => places.filter(p => keys(p).includes(k)).map(p => T(p.name_zh || p.name_en, p.name_en || p.name_zh)).join(T('、', ', ')), L = [
+    ['一起去过', 'Been together', by('together')], ['喜欢的', 'Liked', [by('a'), by('b')].filter(Boolean).join(T('、', ', '))], ['去过的', 'Been to separately', [by('been_a'), by('been_b')].filter(Boolean).join(T('、', ', '))], ['想一起去', 'Want to go together', by('want')]].filter(x => x[2]).map(x => T(x[0] + '：' + x[2], x[1] + ': ' + x[2])).join('\n');
+  return T(`请帮我们推荐地方。我们两个人住在新加坡。\n\n问题：${q}\n\n我们地图上的地方：\n${L}\n\n请推荐3到5个真实存在、地图上还没有的地方，用简单的中文和英文各写一句理由，并写上当地值得吃的东西。开放时间、价格和签证请提醒我们自己确认。\n\n最后请单独给一个方便复制的清单，一行一个，格式是“地名：理由”，不要编号。`,
+    `Please recommend places for the two of us. We live in Singapore.\n\nQuestion: ${q}\n\nPlaces on our map:\n${L}\n\nSuggest 3 to 5 real places that are not on our map yet. Give one short reason each in simple English and Chinese, and the local food worth trying. Remind us to check opening hours, prices and visas ourselves.\n\nFinish with a separate list that is easy to copy: one per line, in the form "Place: reason", with no numbers.`);
+}
+async function copy(t) { try { await navigator.clipboard.writeText(t); return true } catch { return false } }
 function askDraw() {
   mode = 'ask'; const a = asking, y = $('sheet').scrollTop, rows = [...$('sheet').querySelectorAll('[data-row]')].map(e => [e.dataset.row, e.scrollLeft]), typed = $('aq')?.value;
   const tries = [['周末近一点的海边', 'A beach close by for the weekend'], ['想吃辣的', 'Something spicy'], ['云南有什么好玩好吃的？', 'What to see and eat in Yunnan'], ['马六甲吃什么？', 'What to eat in Malacca']];
   const row = (k, l, at, food) => `<div class="row2" data-row="${k}" tabindex="0">${l.map((o, i) => idea(o, i, food, at)).join('')}</div>`, none = a.see && !a.mine.length && !a.see.length && !a.eat.length;
   $('sheet').innerHTML = `${X}<div class="in"><h2>${two('找地方', 'Find a place')}</h2><br><form id="af" class="row"><input id="aq" type="search" enterkeyhint="search" maxlength="300" aria-label="${T('搜索或提问', 'Search or ask')}" placeholder="${T('搜索，或者问一问', 'Search or ask a question')}" value="${esc(typed ?? a.q)}"><button class="btn go">${T('查找', 'Find')}</button></form>
 ${a.see ? '' : `<div class="tries">${tries.map(t => `<button data-try="${esc(T(...t))}">${esc(T(...t))}</button>`).join('')}</div>`}
+${a.see && !C.ai ? `<section class="near"><h3>问 AI · Ask AI</h3><p class="src">${T('用你自己的 Claude 回答，不另外收费。问题和地图上的地名会自动填好。', 'Uses your own Claude, at no extra cost. Your question and the place names on our map are filled in for you.')}</p>
+<div class="acts" style="margin-top:10px"><a class="btn go wide" data-claude href="https://claude.ai/new?q=${encodeURIComponent(askText(a.q))}" target="_blank" rel="noopener">问 Claude<small>Ask Claude</small></a><button class="btn" data-copyask>复制问题<small>Copy for another AI</small></button><button class="btn" data-bulk>粘贴清单<small>Paste its list here</small></button></div></section>` : ''}
 ${a.busy ? `<p class="src" role="status"><br>${T('正在想推荐…', 'Working on suggestions…')}</p>` : ''}${a.note ? `<p class="src" role="status"><br>${esc(a.note)}</p>` : ''}
 ${a.ai ? `<section class="near"><h3>推荐 · Suggestions</h3><p>${two(a.ai.reply_zh, a.ai.reply_en)}</p>${a.ai.places.length ? row('ai', a.ai.places, 'data-aiwant') : ''}<p class="src">${T('由 AI 推荐，可能有错，去之前请先确认。', 'Suggested by AI and can be wrong. Check before you go.')}</p></section>` : ''}
 ${a.mine?.length ? `<section class="near"><h3>我们的地图 · On our map</h3><div class="tries">${a.mine.map(p => `<button data-open="${p.id}" style="--c:${col(p)}"><i class="dot"></i> ${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</button>`).join('')}</div></section>` : ''}
@@ -365,7 +397,7 @@ function jumpTo(k) {
 }
 
 /* ---------- drawing ---------- */
-const thumb = p => { const f = pics(p)[0], u = f ? urls.get(f.path).url : PX(p)[0]?.small || wimg(p); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
+const thumb = p => { const f = pics(p)[0], u = f ? urls.get(f.path).url : PX(p)[0]?.small || small(wimg(p)); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
 const list = () => {
   const v = places.filter(shown);
   $('list').innerHTML = v.length ? v.map(p => `<button data-open="${p.id}" style="--c:${col(p)}">${thumb(p)}<span><b>${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</b><small>${esc(T(p.name_en, p.name_zh))}</small><small>${esc(nm(p.added_by))}</small></span>${p.visited_on ? '<b style="color:var(--rose)">✓</b>' : '<i class="dot"></i>'}</button>`).join('')
@@ -394,12 +426,15 @@ function card() {
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
   const figs = pics(p).map(f => `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
   for (const f of PX(p)) figs.push(`<figure><img src="${esc(f.src)}" alt="${esc(f.alt || p.name_en)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${T('图片：', 'Photo: ')}${esc(f.by)} / Pexels</a></figcaption></figure>`);
+  const cfig = f => `<figure><img src="${esc(f.src)}" alt="${esc(f.alt)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.by)} / Wikimedia Commons${f.lic ? ' · ' + esc(f.lic) : ''}</a></figcaption></figure>`, cs = CM(p);
+  if (cs[0]?.good) figs.push(cfig(cs.shift()));
   if (gi) figs.push(`<figure><img src="${esc(gi)}" alt="${esc(p.name_zh || p.name_en)}"><figcaption><a href="${esc(link)}" target="_blank" rel="noopener">${T('图片：维基百科', 'Photo: Wikipedia')}</a></figcaption></figure>`);
+  figs.push(...cs.map(cfig));
   if (!figs.length) figs.push(`<figure><div class="ph" style="--c:${col(p)}">${pin(p)}</div></figure>`);
   const mine = p.kind === 'like' && who && !p['liked_' + who] && p.added_by !== who;
   const dir = inCN(p) ? `https://uri.amap.com/marker?position=${p.lng},${p.lat}&coordinate=wgs84&name=${encodeURIComponent(p.name_zh || p.name_en)}` : `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
   const st = $('sheet').scrollTop, rows = [...$('sheet').querySelectorAll('[data-row]')].map(e => [e.dataset.row, e.scrollLeft]);
-  $('sheet').innerHTML = `${X}<div class="pics" tabindex="0">${figs.join('')}</div><div class="in"><h2>${two(p.name_zh, p.name_en)}</h2>
+  $('sheet').innerHTML = `${X}<div class="pics" data-row="pics" tabindex="0">${figs.join('')}</div>${figs.length > 1 ? `<p class="count">${T(`共 ${figs.length} 张，左右滑动`, `${figs.length} photos, swipe to see more`)}</p>` : ''}<div class="in"><h2>${two(p.name_zh, p.name_en)}</h2>
 <div class="tag"><span style="--c:${col(p)}"><i class="dot"></i>${esc(c[0])} ${esc(c[1])}</span><span>${T('添加：', 'Added by ')}${esc(nm(p.added_by))}</span>${p.again === null ? '' : `<span>${p.again ? '会再去 Would go again' : '去一次就好 Once is enough'}</span>`}</div>
 ${az || ae ? `<p>${two(az, ae)}</p>` : ''}${usesWiki ? `<a class="src" href="${esc(link)}" target="_blank" rel="noopener">${T('介绍来自维基百科', 'From Wikipedia')} (CC BY-SA)</a>` : ''}
 ${sec('为什么', 'Why', p.why_zh, p.why_en)}${sec('想做什么', 'What to do', p.todo_zh, p.todo_en)}
@@ -411,7 +446,7 @@ ${mine ? '<button class="btn wide" data-metoo>我也喜欢<small>I like it too</
   for (const [k, x] of rows) { const e = $('sheet').querySelector(`[data-row=${k}]`); if (e) e.scrollLeft = x }
   $('sheet').scrollTop = st;
 }
-function open(id) { cur = id; mode = 'card'; card(); $('sheet').classList.add('open'); $('sheet').scrollTop = 0; pins() }
+function open(id) { if (cur !== id) $('sheet').innerHTML = ''; cur = id; mode = 'card'; card(); commons(places.find(q => q.id === id)); $('sheet').classList.add('open'); $('sheet').scrollTop = 0; pins() }
 function shut() { cur = null; mode = null; draft = null; $('sheet').classList.remove('open'); pins() }
 
 /* ---------- add / edit ---------- */
@@ -525,6 +560,7 @@ function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (w
 /* ---------- events ---------- */
 const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = T(a, e); setTimeout(() => { if (b.isConnected && mode === 'card') card() }, 4000); return false };
 document.addEventListener('click', async e => {
+  if (e.target.closest('[data-claude]')) copy(askText(asking.q));         // spare copy, in case the link opens blank
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, p = places.find(q => q.id === cur);
   try {
     if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (map?.isStyleLoaded()) labels() }
@@ -543,6 +579,7 @@ document.addEventListener('click', async e => {
     else if (d.awant) await wantIdea(asking.see[+d.awant], b);
     else if (d.aiwant) await wantIdea(asking.ai.places[+d.aiwant], b);
     else if ('ask' in d) askOpen();
+    else if ('copyask' in d) { if (await copy(askText(asking.q))) toast('已复制，可以粘贴到任何 AI', 'Copied. Paste it into any AI'); else toast('复制不了，请用“问 Claude”。', "Couldn't copy. Use Ask Claude instead.") }
     else if (d.try) { $('aq').value = d.try; askRun() }
     else if ('search' in d) search();
     else if (d.hit) choose(found[d.hit]);

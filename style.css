@@ -102,3 +102,4 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;g
 #jump .ask{flex:1 0 100%;max-width:520px;display:flex;align-items:center;gap:10px;color:var(--soft);min-height:48px}.ask svg{width:20px;fill:none;stroke:var(--rose);stroke-width:2.4;stroke-linecap:round;flex:none}
 #af .btn{background:var(--rose)!important;min-width:76px}.tries{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.tries button{background:var(--blush);border-radius:22px;padding:8px 14px;text-align:left;font-size:15px;line-height:1.3}
 .credit{font-size:13px;color:var(--soft);padding:0 10px 8px;flex:none!important}.idea a.credit{padding-bottom:8px}.idea .area{color:var(--rose)!important}
+.count{margin:0;padding:6px 18px 0;font-size:13px;color:var(--soft)}.pics figcaption{right:10px}.pics figcaption>a{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;line-height:24px}

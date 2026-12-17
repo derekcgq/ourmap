@@ -4,5 +4,6 @@ window.OURMAP = {
   url: 'https://qunkjhemrfwypaygkifn.supabase.co',
   key: 'sb_publishable_ipBphg_Tl98_rf8LkTnK1g_6Vyjk06w',
   login: 'us@derekcgq.github.io',
-  bucket: 'ourmap-photos'
+  bucket: 'ourmap-photos',
+  ai: false   // true would use the paid ourmap-ask service
 };
