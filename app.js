@@ -551,7 +551,11 @@ const gate = h => { $('gate').innerHTML = h; $('gate').querySelector('input')?.f
 const lock = m => gate(`<form id="lf"><h2>一起去的地图</h2><label class="f"><span>密码 <small>Passcode</small></span><input id="pw" type="password" autocomplete="current-password" required></label><p class="bad" role="alert">${esc(m || '')}</p><button class="btn go">进入<small>Open</small></button></form>`);
 const askNames = () => gate(`<form id="nf"><h2>${two('我们是谁', 'Who we are')}</h2><label class="f"><span>蓝色的名字 <small>Name for blue pins</small></span><input id="na" maxlength="40" required value="${esc(names?.name_a)}"></label><label class="f"><span>粉色的名字 <small>Name for pink pins</small></span><input id="nb" maxlength="40" required value="${esc(names?.name_b)}"></label><button class="btn go">保存<small>Save</small></button></form>`);
 const askWho = () => gate(`<form><h2>${two('你是谁？', 'Who are you?')}</h2><button type="button" class="btn" data-who="a">${esc(nm('a'))}</button><button type="button" class="btn" data-who="b">${esc(nm('b'))}</button></form>`);
-function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
+function pwForm() {
+  mode = 'pw'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('改密码', 'Change passcode')}</h2><br><form id="pwf"><label class="f"><span>新密码 <small>New passcode, at least 6 characters</small></span><input id="pw1" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label><label class="f"><span>再输入一次 <small>Type it again</small></span><input id="pw2" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label><p class="src">${T('换了以后，两个人都用新密码登录。已经登录的手机不受影响。', 'Both of you sign in with the new one. Phones already signed in stay signed in.')}</p><p class="bad" id="pwerr" role="alert"></p><button class="btn go">保存<small>Save</small></button></form></div>`;
+  $('sheet').classList.add('open'); $('pw1').focus();
+}
+function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button><button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
 async function enter() {
   try { await load() } catch (e) { console.error(e); return gate(`<form><h2>${two('连不上', "Can't connect")}</h2><p>${T('请检查网络。如果很久没打开过，数据库可能睡着了，要先在 Supabase 里唤醒。', 'Check your connection. If the map has not been used for a while, the database may be paused and need resuming in Supabase.')}</p><button type="button" class="btn go" data-retry>再试一次<small>Try again</small></button></form>`) }
   next(); if (!map) startMap();
@@ -593,6 +597,7 @@ document.addEventListener('click', async e => {
     else if ('del' in d) { if (!sure(b, '再点一次，地点和照片都会删除', 'Tap again to delete the place and its photos')) return; const ps = photos.filter(f => f.place_id === p.id).map(f => f.path); ok(await sb.from('places').delete().eq('id', p.id)); if (ps.length) await sb.storage.from(C.bucket).remove(ps); places = places.filter(q => q !== p); photos = photos.filter(f => f.place_id !== p.id); shut(); draw() }
     else if (d.who) { who = d.who; keep.set('who', who); next() }
     else if ('switch' in d) { who = who === 'a' ? 'b' : 'a'; keep.set('who', who); settings() }
+    else if ('pw' in d) pwForm();
     else if ('names' in d) { shut(); askNames() }
     else if ('out' in d) { await sb.auth.signOut({ scope: 'local' }); location.reload() }
     else if ('retry' in d) enter();
@@ -607,6 +612,14 @@ document.addEventListener('submit', async e => {
     b.disabled = true; const { error } = await sb.auth.signInWithPassword({ email: C.login, password: $('pw').value });
     if (!error) return enter();
     lock(error.status === 400 ? '密码不对，请再试一次。 Wrong passcode, please try again.' : '连不上，请稍后再试。 Could not connect, try again shortly.');
+  }
+  if (e.target.id === 'pwf') {
+    const a = $('pw1').value, er = (x, y) => $('pwerr').textContent = T(x, y);
+    if (a !== $('pw2').value) return er('两次输入的不一样。', "The two don't match.");
+    if (a.length < 6) return er('至少6个字符。', 'At least 6 characters, please.');
+    b.disabled = true; const { error } = await sb.auth.updateUser({ password: a });
+    if (error) { b.disabled = false; return er(/same/i.test(error.message) ? '和现在的密码一样。' : '没有改成功，请稍后再试。', /same/i.test(error.message) ? "That's already the passcode." : "Couldn't change it. Please try again later.") }
+    $('pw1').value = $('pw2').value = ''; shut(); toast('密码已更改', 'Passcode changed'); return;
   }
   if (e.target.id === 'nf') { b.disabled = true; try { names = ok(await sb.from('settings').upsert({ id: 1, name_a: $('na').value.trim(), name_b: $('nb').value.trim() }).select())[0]; next() } catch (x) { b.disabled = false; oops(x) } }
 });
