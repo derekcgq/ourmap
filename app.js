@@ -623,6 +623,26 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'nf') { b.disabled = true; try { names = ok(await sb.from('settings').upsert({ id: 1, name_a: $('na').value.trim(), name_b: $('nb').value.trim() }).select())[0]; next() } catch (x) { b.disabled = false; oops(x) } }
 });
+/* full-screen photo viewer */
+function viewer(from) {
+  const figs = [...from.closest('.pics').querySelectorAll('figure')].filter(f => f.querySelector('img')), at = figs.indexOf(from.closest('figure'));
+  const v = document.createElement('div'); v.id = 'view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', T('查看照片', 'Photo viewer'));
+  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.src)}" alt="${esc(i.alt)}"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
+<button class="vx" data-vclose aria-label="关闭 Close">×</button>${figs.length > 1 ? `<button class="vnav vp" data-vgo="-1" aria-label="上一张 Previous">‹</button><button class="vnav vn" data-vgo="1" aria-label="下一张 Next">›</button><p class="vcount" aria-live="polite"></p>` : ''}`;
+  document.body.append(v); const row = v.querySelector('.vrow'), n = () => Math.round(row.scrollLeft / row.clientWidth);
+  const count = () => { const c = v.querySelector('.vcount'); if (c) c.textContent = `${n() + 1} / ${figs.length}` };
+  row.scrollLeft = at * row.clientWidth; count(); row.addEventListener('scroll', count, { passive: true });
+  v.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b?.dataset.vgo) row.children[Math.max(0, Math.min(figs.length - 1, n() + +b.dataset.vgo))].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+    else if (b?.hasAttribute('data-vclose')) shutView();
+    else if (e.target.tagName === 'IMG') { const z = e.target.closest('.vimg'); z.classList.toggle('zoom'); if (z.classList.contains('zoom')) { const k = z.scrollWidth / z.clientWidth; z.scrollLeft = (e.offsetX * k) - z.clientWidth / 2; z.scrollTop = (e.offsetY * k) - z.clientHeight / 2 } }
+  });
+  v.querySelector('.vx').focus();
+}
+const shutView = () => $('view')?.remove();
+document.addEventListener('click', e => { const i = e.target.closest('#sheet .pics img'); if (i) viewer(i) });
+document.addEventListener('keydown', e => { const v = $('view'); if (!v) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); shutView() } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') v.querySelector(`[data-vgo="${e.key === 'ArrowRight' ? 1 : -1}"]`)?.click() }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f-q') { e.preventDefault(); search() } if (e.key === 'Escape' && mode && $('pick').hidden) shut() });
 document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]); if (/^(b-)?kind$/.test(e.target.name)) e.target.closest('form').querySelector('.when').hidden = e.target.value !== 'together'; if (e.target.dataset.brow) { const y = $('sheet').scrollTop; bulk.rows[+e.target.dataset.brow].on = e.target.checked; bulkForm(); $('sheet').scrollTop = y } });
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000);
