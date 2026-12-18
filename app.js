@@ -20,11 +20,11 @@ const KIND = () => ({
   been_b: [nm('b') + '去过的', nm('b') + ' has been', '--been-b'],
   want: ['想一起去', 'Go together', '--want'],
   trip: ['周边小旅行', 'Nearby trips', '--trip'] });
-const keys = p => p.visited_on ? ['together'] : p.kind === 'been' ? ['been_' + p.added_by] : p.kind !== 'like' ? [p.kind] : ['a', 'b'].filter(k => p['liked_' + k]).concat(p.liked_a || p.liked_b ? [] : [p.added_by]);
+const keys = p => p.visited_on ? ['together'] : p.kind === 'been' ? (p.liked_a && p.liked_b ? ['been_a', 'been_b'] : ['been_' + p.added_by]) : p.kind !== 'like' ? [p.kind] : ['a', 'b'].filter(k => p['liked_' + k]).concat(p.liked_a || p.liked_b ? [] : [p.added_by]);
 const col = p => `var(${KIND()[keys(p).at(-1)][2]})`;
 const shown = p => keys(p).some(k => !off[k]);
 const ICON = { together: 'M13 21l3-3 5 5 10-10 3 3-13 13z', been: 'M15 12h2.500v21h-2.500zM17.500 13h14l-3.500 4.500 3.500 4.500h-14z', like: 'M23 31l-8-8a5 5 0 0 1 8-6a5 5 0 0 1 8 6z', want: 'M23 12l3 7 7 .6-5.4 4.7 1.7 7.1-6.3-3.8-6.3 3.8 1.7-7.1-5.4-4.7 7-.6z', trip: 'M13 24h20l-4 7H17zM22 11v11h-8zM24 13v9h7z' };
-const pin = p => `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="${col(p)}" stroke="#fff" stroke-width="2.5"/>${keys(p).length > 1 ? '<path d="M23 54C28 44 42 36 42 22A19 19 0 0 0 23 3z" fill="var(--me)"/>' : ''}<path d="${ICON[p.visited_on ? 'together' : p.kind]}" fill="#fff"/></svg>`;
+const pin = p => `<svg viewBox="0 0 46 56" aria-hidden="true"><path d="M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z" fill="${col(p)}" stroke="#fff" stroke-width="2.5"/>${keys(p).length > 1 ? `<path d="M23 54C28 44 42 36 42 22A19 19 0 0 0 23 3z" fill="var(${KIND()[keys(p)[0]][2]})"/>` : ''}<path d="${ICON[p.visited_on ? 'together' : p.kind]}" fill="#fff"/></svg>`;
 const today = () => { const t = new Date(); return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-') };
 
 let tt; const toast = (a, b) => { $('toast').textContent = T(a, b); $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 4000) };
@@ -421,7 +421,7 @@ const X = '<button class="x" data-shut aria-label="关闭 Close">×</button>';
 const sec = (a, b, x, y) => x || y ? `<h3>${a} · ${b}</h3><p>${two(x, y)}</p>` : '';
 function card() {
   const p = places.find(q => q.id === cur); if (!p) return shut();
-  const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? ['两人都喜欢', 'Both of us like it'] : K[ks[0]];
+  const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? (p.kind === 'been' ? ['两人都去过（分开去的）', 'Both of us have been (separately)'] : ['两人都喜欢', 'Both of us like it']) : K[ks[0]];
   const az = p.about_zh || w.zh?.text, ae = p.about_en || w.en?.text, wl = (zh ? w.zh?.link || w.en?.link : w.en?.link || w.zh?.link) || '';
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
   const figs = pics(p).map(f => `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
@@ -431,7 +431,7 @@ function card() {
   if (gi) figs.push(`<figure><img src="${esc(gi)}" alt="${esc(p.name_zh || p.name_en)}"><figcaption><a href="${esc(link)}" target="_blank" rel="noopener">${T('图片：维基百科', 'Photo: Wikipedia')}</a></figcaption></figure>`);
   figs.push(...cs.map(cfig));
   if (!figs.length) figs.push(`<figure><div class="ph" style="--c:${col(p)}">${pin(p)}</div></figure>`);
-  const mine = p.kind === 'like' && who && !p['liked_' + who] && p.added_by !== who;
+  const mine = !p.visited_on && (p.kind === 'like' || p.kind === 'been') && who && !p['liked_' + who] && p.added_by !== who;
   const dir = inCN(p) ? `https://uri.amap.com/marker?position=${p.lng},${p.lat}&coordinate=wgs84&name=${encodeURIComponent(p.name_zh || p.name_en)}` : `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
   const st = $('sheet').scrollTop, rows = [...$('sheet').querySelectorAll('[data-row]')].map(e => [e.dataset.row, e.scrollLeft]);
   $('sheet').innerHTML = `${X}<div class="pics" data-row="pics" tabindex="0">${figs.join('')}</div>${figs.length > 1 ? `<p class="count">${T(`共 ${figs.length} 张，左右滑动`, `${figs.length} photos, swipe to see more`)}</p>` : ''}<div class="in"><h2>${two(p.name_zh, p.name_en)}</h2>
@@ -439,7 +439,7 @@ function card() {
 ${az || ae ? `<p>${two(az, ae)}</p>` : ''}${usesWiki ? `<a class="src" href="${esc(link)}" target="_blank" rel="noopener">${T('介绍来自维基百科', 'From Wikipedia')} (CC BY-SA)</a>` : ''}
 ${sec('为什么', 'Why', p.why_zh, p.why_en)}${sec('想做什么', 'What to do', p.todo_zh, p.todo_en)}
 <div class="acts"><button class="btn go wide ${p.visited_on ? 'done' : ''}" data-visit aria-pressed="${!!p.visited_on}">${p.visited_on ? `✓ 一起去过<small>Visited together${p.visited_on === NODATE ? T('，日期未填', ', date not set') : ' · ' + esc(p.visited_on)}</small>` : '标记为一起去过<small>Mark as visited together</small>'}</button>
-${mine ? '<button class="btn wide" data-metoo>我也喜欢<small>I like it too</small></button>' : ''}
+${mine ? (p.kind === 'been' ? '<button class="btn wide" data-metoo>我也去过<small>I\'ve been too</small></button>' : '<button class="btn wide" data-metoo>我也喜欢<small>I like it too</small></button>') : ''}
 <label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '上传照片<small>Add photos</small>'}<input id="file" type="file" accept="image/*" multiple ${busy ? 'disabled' : ''}></label>
 <a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">怎么去<small>Directions</small></a>
 <button class="btn" data-edit>修改<small>Edit</small></button><button class="btn" data-del>删除地点<small>Delete place</small></button></div>${near(p)}</div>`;
@@ -509,7 +509,7 @@ async function save(e) {
   if (d.lat == null) return er('请先搜索地点，或在地图上选位置。', 'Please search for the place or choose it on the map.');
   const b = e.target.querySelector('.go'); b.disabled = true; await autoWiki(d);
   const v = { kind: d.kind, added_by: d.added_by, again: d.again, visited_on: d.visited_on, lat: d.lat, lng: d.lng, wiki_zh: d.wiki_zh, wiki_en: d.wiki_en, liked_a: d.liked_a, liked_b: d.liked_b };
-  for (const k of F) v[k] = d[k]; if (d.kind === 'like') v['liked_' + d.added_by] = true; else v.liked_a = v.liked_b = false;
+  for (const k of F) v[k] = d[k]; if (d.kind === 'like') v['liked_' + d.added_by] = true; else if (d.kind !== 'been') v.liked_a = v.liked_b = false;
   try {
     const r = ok(await (d.id ? sb.from('places').update(v).eq('id', d.id) : sb.from('places').insert(v)).select()); if (!r.length) throw Error('not saved');
     const i = places.findIndex(p => p.id === r[0].id); if (i < 0) places.push(r[0]); else places[i] = r[0];
