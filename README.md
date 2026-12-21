@@ -8,7 +8,7 @@ A private, bilingual (Chinese and English) map of places to go together. A stati
 - Place cards with Wikipedia descriptions, a photo gallery (Wikipedia and reviewed Wikimedia Commons photos), and your own photos and videos, with a full-screen viewer
 - Add one place by search or by tapping the map, or paste a whole list; nearby sights and local food for each place
 - Search box that also hands a question to the reader's own Claude, at no extra cost
-- Messages to each other (💬 at the top), with an unread count and "read" marks
+- Messages to each other (💬 at the top) as a conversation: photos, videos, tappable links with YouTube previews, unread count and "read" marks
 - One-time welcome message for one person, with an optional YouTube video
 - Settings: names, who is using this phone, change passcode, lock
 

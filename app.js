@@ -44,7 +44,7 @@ async function load() {
   return before !== JSON.stringify([names, places, photos, msgs]);
 }
 async function sign() {                                                  // private photos need short-lived links
-  const now = Date.now(), need = photos.filter(f => !(urls.get(f.path)?.till > now + 6e5)).map(f => f.path);
+  const now = Date.now(), need = [...photos, ...msgs.filter(m => m.path)].filter(f => !(urls.get(f.path)?.till > now + 6e5)).map(f => f.path);
   if (!need.length) return;
   const r = await sb.storage.from(C.bucket).createSignedUrls(need, 86400);
   for (const u of r.data || []) if (u.signedUrl) urls.set(u.path, { url: u.signedUrl, till: now + 864e5 });
@@ -278,7 +278,7 @@ ${a.mine?.length ? `<section class="near"><h3>我们的地图 · On our map</h3>
 ${a.see?.length ? `<section class="near"><h3>景点 · Places to see</h3>${row('asee', a.see, 'data-awant')}</section>` : ''}${a.eat.length ? `<section class="near"><h3>美食 · Food</h3>${row('aeat', a.eat, '', true)}</section>` : ''}
 ${none && !a.busy && !a.ai ? `<p class="src"><br>${T('没找到。试试城市名、食物，或者“海边”“古镇”这样的词。', 'Nothing found. Try a city, a food, or words like "beach" or "old town".')}</p>` : ''}</div>`;
   for (const [k, x] of rows) { const e = $('sheet').querySelector(`[data-row=${k}]`); if (e) e.scrollLeft = x }
-  $('sheet').classList.add('open'); $('sheet').scrollTop = y;
+  openSheet(); $('sheet').scrollTop = y;
 }
 function askOpen() { cur = null; draft = null; askDraw(); $('sheet').scrollTop = 0; pins() }
 async function askRun() {
@@ -329,7 +329,7 @@ function bulkForm() {
       return `<label class="hit"><input type="checkbox" data-brow="${i}" ${r.on ? 'checked' : ''} ${r.lat == null || r.dup ? 'disabled' : ''}>${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<span class="nopic"></span>'}<span><b>${esc(T(r.name_zh || r.name_en, r.name_en || r.name_zh))}</b><small>${esc(T(r.name_en, r.name_zh))}</small>${r.dup ? `<small class="bad">${T('已经在地图上了', 'Already on the map')}</small>` : r.lat == null ? `<small class="bad">${T('没找到位置，请单独添加', 'Not found. Add it on its own')}</small>` : `<em>${esc(d)}</em>`}</span></label>` }).join('')}
 <div class="acts"><button class="btn" data-bback>返回修改<small>Back</small></button><button class="btn go" data-bsave ${n ? '' : 'disabled'}>添加 ${n} 个<small>Add ${n}</small></button></div></div>`;
   }
-  $('sheet').classList.add('open');
+  openSheet();
 }
 function bulkGrab() { if (!$('bf')) return; bulk.text = $('b-text').value; const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; bulk.kind = r('b-kind'); bulk.date = $('b-date').value || NODATE; bulk.by = r('b-by') }
 async function bulkFind() {
@@ -448,8 +448,9 @@ ${mine ? (p.kind === 'been' ? '<button class="btn wide" data-metoo>我也去过<
   for (const [k, x] of rows) { const e = $('sheet').querySelector(`[data-row=${k}]`); if (e) e.scrollLeft = x }
   $('sheet').scrollTop = st;
 }
-function open(id) { if (cur !== id) $('sheet').innerHTML = ''; cur = id; mode = 'card'; card(); commons(places.find(q => q.id === id)); $('sheet').classList.add('open'); $('sheet').scrollTop = 0; pins() }
-function shut() { cur = null; mode = null; draft = null; $('sheet').classList.remove('open'); pins() }
+function open(id) { if (cur !== id) $('sheet').innerHTML = ''; cur = id; mode = 'card'; card(); commons(places.find(q => q.id === id)); openSheet(); $('sheet').scrollTop = 0; pins() }
+const openSheet = () => { $('sheet').classList.toggle('chatmode', mode === 'chat'); $('sheet').classList.add('open') };
+function shut() { cur = null; mode = null; draft = null; $('sheet').classList.remove('open', 'chatmode'); pins() }
 
 /* ---------- add / edit ---------- */
 const KINDS = [['like', '去过，喜欢', 'Liked it'], ['been', '去过', 'Been there'], ['want', '想一起去', 'Go together'], ['trip', '周边旅行', 'Nearby trip'], ['together', '一起去过', 'Been there together']];
@@ -473,7 +474,7 @@ ${box('why_zh', '为什么喜欢或想去', 'Why', 1)}${box('todo_zh', '想做�
 ${box('why_en', '为什么（英文）', 'Why (in English)', 1)}${box('todo_en', '想做什么（英文）', 'What to do (in English)', 1)}
 ${box('about_zh', '介绍（中文）', 'Leave empty to use Wikipedia', 1)}${box('about_en', '介绍（英文）', 'Description in English', 1)}</div></details>
 <p class="bad" id="ferr" role="alert"></p><button class="btn go">保存<small>Save</small></button></form></div>`;
-  $('sheet').classList.add('open');
+  openSheet();
 }
 function grab() {
   if (!$('pf')) return; for (const k of F) draft[k] = $('f-' + k).value.trim();
@@ -560,7 +561,7 @@ const askNames = () => gate(`<form id="nf"><h2>${two('我们是谁', 'Who we are
 const askWho = () => gate(`<form><h2>${two('你是谁？', 'Who are you?')}</h2><button type="button" class="btn" data-who="a">${esc(nm('a'))}</button><button type="button" class="btn" data-who="b">${esc(nm('b'))}</button></form>`);
 function pwForm() {
   mode = 'pw'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('改密码', 'Change passcode')}</h2><br><form id="pwf"><label class="f"><span>新密码 <small>New passcode, at least 6 characters</small></span><input id="pw1" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label><label class="f"><span>再输入一次 <small>Type it again</small></span><input id="pw2" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label><p class="src">${T('换了以后，两个人都用新密码登录。已经登录的手机不受影响。', 'Both of you sign in with the new one. Phones already signed in stay signed in.')}</p><p class="bad" id="pwerr" role="alert"></p><button class="btn go">保存<small>Save</small></button></form></div>`;
-  $('sheet').classList.add('open'); $('pw1').focus();
+  openSheet(); $('pw1').focus();
 }
 function noteShow() {
   const n = names; if (!n?.note_id) return; if (n.note_for === who) keep.set('note', String(n.note_id));
@@ -571,31 +572,78 @@ function noteShow() {
 }
 /* ---------- messages to each other ---------- */
 const unread = () => msgs.filter(m => m.from_who !== who && !m.read_at);
-const when = t => new Date(t).toLocaleString(zh ? 'zh-CN' : 'en-SG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 function hear() {                                                       // a gentle nudge when a new message arrives
   const u = unread(), k = u.map(m => m.id).join();
   if (u.length && k !== heard) toast(`${nm(other())}给你留言了，点右上角的 💬 看看`, `${nm(other())} left you a message. Tap 💬 at the top to read it`);
   heard = k;
 }
 const other = () => who === 'a' ? 'b' : 'a';
+let pend = [];                                                          // files picked but not sent yet
+const URLS = /(https?:\/\/[^\s<>"\u3000-\u303f\u3400-\u9fff\uff00-\uffef]+)/g;   // stops at Chinese text and punctuation
+const tidyUrl = u => { const m = u.match(/[)）\]】。，、,.!?！？:;'"]+$/); return m ? [u.slice(0, -m[0].length), m[0]] : [u, ''] };
+function rich(t) {                                                      // text with tappable links, and a YouTube preview
+  let yt = '', out = '';
+  for (const part of String(t || '').split(URLS)) {
+    if (!/^https?:\/\//.test(part)) { out += esc(part); continue }
+    const [u, tail] = tidyUrl(part); let host = ''; try { host = new URL(u).hostname.replace(/^www\./, '') } catch { out += esc(part); continue }
+    out += `<a href="${esc(u)}" target="_blank" rel="noopener nofollow">${esc(u.length > 60 ? u.slice(0, 57) + '…' : u)}</a>${esc(tail)}`;
+    const id = !yt && u.match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([\w-]{11})/)?.[1];
+    if (id) yt = `<a class="ytl" href="${esc(u)}" target="_blank" rel="noopener"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy"><span>▶ YouTube</span></a>`;
+  }
+  return { html: out, yt };
+}
+const day = t => { const d = new Date(t), n = new Date(), y = new Date(n - 864e5), same = (a, b) => a.toDateString() === b.toDateString(); return same(d, n) ? T('今天', 'Today') : same(d, y) ? T('昨天', 'Yesterday') : d.toLocaleDateString(zh ? 'zh-CN' : 'en-SG', { year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric', weekday: 'short' }) };
+const hm = t => new Date(t).toLocaleTimeString(zh ? 'zh-CN' : 'en-SG', { hour: '2-digit', minute: '2-digit', hour12: false });
 function chat() {
-  const old = $('m-text')?.value || '';
+  const old = $('m-text')?.value || '', box = $('msgs'), atEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 80, keepY = box?.scrollTop;
   cur = null; mode = 'chat';
-  const list = msgs.map(m => { const me = m.from_who === who; return `<li class="${me ? 'me' : 'you'}"><span class="by">${esc(nm(m.from_who))} · ${esc(when(m.created_at))}${me && m.read_at ? ' · ' + T('已读', 'Read') : ''}</span><p>${esc(m.body)}</p>${me ? `<button class="del" data-mdel="${m.id}">${T('删除', 'Delete')}</button>` : ''}</li>` }).join('');
-  $('sheet').innerHTML = `${X}<div class="in"><h2>${two('留言', 'Messages')}</h2>${list ? `<ul class="msgs" id="msgs">${list}</ul>` : `<p class="empty">${T(`还没有留言。写一句给${nm(other())}吧。`, `No messages yet. Write something to ${nm(other())}.`)}</p>`}<label class="f">${T(`写给${nm(other())}`, `To ${nm(other())}`)}<textarea id="m-text" rows="3" maxlength="1000">${esc(old)}</textarea></label><div class="acts"><button class="btn go wide" data-send>${two('发送', 'Send')}</button></div></div>`;
-  $('sheet').classList.add('open');
-  const l = $('msgs'); if (l) l.scrollTop = l.scrollHeight;
+  let lastDay = '', lastBy = '';
+  const list = msgs.map(m => {
+    const me = m.from_who === who, d = day(m.created_at), sep = d !== lastDay ? `<li class="day"><span>${esc(d)}</span></li>` : '', first = sep || m.from_who !== lastBy;
+    lastDay = d; lastBy = m.from_who;
+    const u = m.path && urls.get(m.path)?.url, r = rich(m.body);
+    const media = !m.path ? '' : !u ? `<p class="src">${T('文件加载中…', 'Loading the file…')}</p>` : isVid(m) ? `<video src="${esc(u)}" controls playsinline preload="metadata"></video>` : `<figure><img src="${esc(u)}" alt="${esc(T('照片', 'Photo'))}" loading="lazy"></figure>`;
+    return `${sep}<li class="${me ? 'me' : 'you'}${first ? ' first' : ''}">${first && !me ? `<span class="by">${esc(nm(m.from_who))}</span>` : ''}${media}${r.html ? `<p>${r.html}</p>` : ''}${r.yt}<span class="tm">${esc(hm(m.created_at))}${me && m.read_at ? ' · ' + T('已读', 'Read') : ''}${me ? ` · <button class="del" data-mdel="${m.id}">${T('删除', 'Delete')}</button>` : ''}</span></li>`;
+  }).join('');
+  const chips = pend.map((f, i) => `<span class="pend">${f.type.startsWith('video/') ? '🎬' : '🖼️'} ${esc(f.name.slice(0, 24))}<button data-unpend="${i}" aria-label="${T('移除', 'Remove')}">×</button></span>`).join('');
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${esc(T(`和${nm(other())}的留言`, `Messages with ${nm(other())}`))}</h2>
+<ul class="msgs pics" id="msgs">${list || `<li class="day"><span>${esc(T(`还没有留言。写一句给${nm(other())}吧。`, `No messages yet. Write something to ${nm(other())}.`))}</span></li>`}</ul>
+${chips ? `<div class="pends">${chips}</div>` : ''}<form class="compose" id="mf" onsubmit="return false"><label class="clip" aria-label="${T('添加照片或视频', 'Add a photo or video')}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg><input id="m-file" type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple hidden></label><textarea id="m-text" rows="1" maxlength="1000" aria-label="${esc(T(`写给${nm(other())}`, `Message to ${nm(other())}`))}" placeholder="${esc(T('写留言，可以贴链接', 'Write a message or paste a link'))}">${esc(old)}</textarea><button class="send" data-send aria-label="${T('发送', 'Send')}"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button></form></div>`;
+  openSheet();
+  const l = $('msgs'); l.scrollTop = atEnd ? l.scrollHeight : keepY; grow();
+  l.querySelectorAll('img,video').forEach(x => x.addEventListener(x.tagName === 'IMG' ? 'load' : 'loadedmetadata', () => { if (atEnd) l.scrollTop = l.scrollHeight }, { once: true }));
   const u = unread(); heard = '';
   if (u.length) { const at = new Date().toISOString(); u.forEach(m => m.read_at = at); draw(); sb.from('messages').update({ read_at: at }).in('id', u.map(m => m.id)).then(r => r.error && console.warn(r.error)) }
 }
+const grow = () => { const t = $('m-text'); if (!t) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px' };
 async function send(b) {
-  const t = $('m-text'), body = t.value.trim(); if (!body) return t.focus();
-  b.disabled = true;
-  try { const r = ok(await sb.from('messages').insert({ from_who: who, body }).select()); msgs.push(...r); t.value = ''; chat(); toast('已发送', 'Sent') }
-  catch (e) { oops(e); b.disabled = false }
+  const t = $('m-text'), body = t.value.trim(), files = pend.slice(0, 10);
+  if (!body && !files.length) return t.focus();
+  b.disabled = true; busy = true; let bad = 0, big = 0, n = 0;
+  const VID = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' };
+  try {
+    for (const [i, f] of files.entries()) {
+      toast(`正在上传 ${i + 1} / ${files.length}…`, `Uploading ${i + 1} of ${files.length}…`);
+      let blob, ext = 'jpg', type = 'image/jpeg';
+      if (f.type.startsWith('video/') || /\.(mov|mp4)$/i.test(f.name)) { ext = VID[f.type] || (/\.mov$/i.test(f.name) ? 'mov' : 'mp4'); type = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }[ext]; if (f.size > 50 * 1024 * 1024) { big++; continue } blob = f }
+      else { try { blob = await shrink(f) } catch { bad++; continue } }
+      const path = `msg/${crypto.randomUUID()}.${ext}`;
+      try {
+        ok(await sb.storage.from(C.bucket).upload(path, blob, { contentType: type, cacheControl: '31536000' }));
+        const r = await sb.from('messages').insert({ from_who: who, body: n ? '' : body, path }).select();
+        if (r.error) { await sb.storage.from(C.bucket).remove([path]); throw r.error }
+        msgs.push(...r.data); n++;
+      } catch (e) { console.error(e); bad++ }
+    }
+    if (body && !n) { const r = ok(await sb.from('messages').insert({ from_who: who, body }).select()); msgs.push(...r); n++ }
+    await sign().catch(console.warn);
+    if (n) { pend = []; t.value = '' } else b.disabled = false;
+    busy = false; if (mode === 'chat') { const l = $('msgs'); if (l) l.scrollTop = l.scrollHeight; chat() }
+    if (big) toast('视频太大了，最多 50MB，大约手机拍的 20 秒。', 'That video is too big. The limit is 50 MB, about 20 seconds from a phone.'); else if (bad) oops(Error('send')); else toast('已发送', 'Sent');
+  } catch (e) { busy = false; oops(e); b.disabled = false }
 }
 
-function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
+function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; openSheet() }
 async function enter() {
   try { await load() } catch (e) { console.error(e); return gate(`<form><h2>${two('连不上', "Can't connect")}</h2><p>${T('请检查网络。如果很久没打开过，数据库可能睡着了，要先在 Supabase 里唤醒。', 'Check your connection. If the map has not been used for a while, the database may be paused and need resuming in Supabase.')}</p><button type="button" class="btn go" data-retry>再试一次<small>Try again</small></button></form>`) }
   next(); if (!map) startMap();
@@ -611,8 +659,9 @@ document.addEventListener('click', async e => {
     if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
     else if (b.id === 'chat') chat();
+    else if (d.unpend) { pend.splice(+d.unpend, 1); chat() }
     else if ('send' in d) await send(b);
-    else if (d.mdel) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('再点一次就删除', 'Tap again to delete'); return } ok(await sb.from('messages').delete().eq('id', d.mdel)); msgs = msgs.filter(m => m.id !== d.mdel); chat() }
+    else if (d.mdel) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('再点一次就删除', 'Tap again to delete'); return } const m = msgs.find(x => x.id === d.mdel); ok(await sb.from('messages').delete().eq('id', d.mdel)); if (m?.path) sb.storage.from(C.bucket).remove([m.path]).then(r => r.error && console.warn(r.error)); msgs = msgs.filter(x => x !== m); chat() }
     else if (d.open) open(d.open);
     else if (d.chip) { off[d.chip] = !off[d.chip]; draw() }
     else if (d.jump) jumpTo(d.jump);
@@ -686,11 +735,12 @@ function viewer(from) {
   v.querySelector('.vx').focus();
 }
 const shutView = () => $('view')?.remove();
-document.addEventListener('click', e => { const i = e.target.closest('#sheet .pics img'); if (i) viewer(i) });
+document.addEventListener('click', e => { const i = e.target.closest('#sheet .pics figure > img'); if (i) viewer(i) });
 document.addEventListener('keydown', e => { const v = $('view'); if (!v) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); shutView() } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') v.querySelector(`[data-vgo="${e.key === 'ArrowRight' ? 1 : -1}"]`)?.click() }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f-q') { e.preventDefault(); search() } if (e.key === 'Escape' && mode && $('pick').hidden) shut() });
-document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]); if (/^(b-)?kind$/.test(e.target.name)) e.target.closest('form').querySelector('.when').hidden = e.target.value !== 'together'; if (e.target.dataset.brow) { const y = $('sheet').scrollTop; bulk.rows[+e.target.dataset.brow].on = e.target.checked; bulkForm(); $('sheet').scrollTop = y } });
-document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000);
+document.addEventListener('change', e => { if (e.target.id === 'm-file' && e.target.files.length) { pend = [...pend, ...e.target.files].slice(0, 10); chat(); $('m-text')?.focus() } if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]); if (/^(b-)?kind$/.test(e.target.name)) e.target.closest('form').querySelector('.when').hidden = e.target.value !== 'together'; if (e.target.dataset.brow) { const y = $('sheet').scrollTop; bulk.rows[+e.target.dataset.brow].on = e.target.checked; bulkForm(); $('sheet').scrollTop = y } });
+document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000); setInterval(() => mode === 'chat' && refresh(), 15000);
+document.addEventListener('input', e => { if (e.target.id === 'm-text') grow() });
 
 draw();
 sb.auth.getSession().then(({ data }) => data.session ? enter() : lock());
