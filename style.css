@@ -155,3 +155,4 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;g
 .compose .send{min-width:44px;height:44px;border-radius:22px;background:var(--rose);color:#fff;display:grid;place-items:center}
 .compose .send:disabled{opacity:.5}
 #sheet.chatmode .x{position:absolute;right:10px;top:8px;margin:0}
+.msgs.pics{scroll-snap-type:none}.msgs figure{height:auto;flex:none}.msgs img{height:auto!important}
