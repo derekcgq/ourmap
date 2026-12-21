@@ -1,16 +1,29 @@
 # ourmap · 一起去的地图
 
-A private, bilingual map of places to go together. Static page on GitHub Pages; places and photos live in Supabase behind a shared passcode.
+A private, bilingual (Chinese and English) map of places to go together. A static page on GitHub Pages; places, notes, photos and videos live in Supabase behind a shared passcode.
+
+## What it does
+
+- Street map with Chinese and English place names; pins coloured by group: been there together, each person's favourites, each person's "been there", want to go together, nearby trips
+- Place cards with Wikipedia descriptions, a photo gallery (Wikipedia and reviewed Wikimedia Commons photos), and your own photos and videos, with a full-screen viewer
+- Add one place by search or by tapping the map, or paste a whole list; nearby sights and local food for each place
+- Search box that also hands a question to the reader's own Claude, at no extra cost
+- One-time welcome message for one person, with an optional YouTube video
+- Settings: names, who is using this phone, change passcode, lock
+
+## Files
 
 - `index.html`, `style.css`, `app.js`: the page
-- `config.js`: project address, public key and login name
-- `guide.js`: sights and local food used for nearby ideas
+- `guide.js`: hand-written sights and local food used for nearby ideas
+- `config.js`: project address, public key and login name (public by design; the database rules allow nothing until signed in)
 - `vendor/`: MapLibre GL and supabase-js, bundled so the page needs no CDN
+- `supabase/migrations/`: the database setup, in order
+- `supabase/functions/`: two optional services (`ourmap-photos` for Pexels, `ourmap-ask` for in-page AI). Both stay idle unless a key is added, only answer signed-in members, and have daily limits.
 
-Map © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Place search by Nominatim. Descriptions and default pictures from Wikipedia.
+## Privacy
 
-"Ask AI" opens the reader's own Claude with the question filled in, so the page itself has no AI cost. Two optional Supabase Edge Functions (`ourmap-photos`, `ourmap-ask`) stay idle unless a key is added; both only answer signed-in members and have daily limits.
+Places, notes, photos and videos are not in this repo. Never commit the passcode, a Supabase secret key or any API key here.
 
-Photo galleries come from reviewed images on Wikimedia Commons, credited on each photo.
+## Credits
 
-Never commit the passcode, or any Supabase secret key, to this repo.
+Map © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap. Place search by Nominatim. Descriptions and photos from Wikipedia and Wikimedia Commons, credited on each photo.

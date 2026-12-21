@@ -1,0 +1,6 @@
+# Both functions check the signed-in member themselves.
+[functions.ourmap-photos]
+verify_jwt = false
+
+[functions.ourmap-ask]
+verify_jwt = false
