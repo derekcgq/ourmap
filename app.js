@@ -562,13 +562,13 @@ function pwForm() {
   $('sheet').classList.add('open'); $('pw1').focus();
 }
 function noteShow() {
-  const n = names; if (!n?.note_id) return; keep.set('note', String(n.note_id));
+  const n = names; if (!n?.note_id) return; if (n.note_for === who) keep.set('note', String(n.note_id));
   const link = https(n.note_link), label = n.note_label || T('打开', 'Open'), yt = link.match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/)?.[1];
   const media = yt ? `<div class="yt"><iframe src="https://www.youtube-nocookie.com/embed/${yt}?rel=0&playsinline=1" title="醉赤壁" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div><a class="src" href="${esc(link)}" target="_blank" rel="noopener">${T('播放不了？在 YouTube 打开', "Won't play? Open it on YouTube")}</a>`
     : link ? `<a class="btn go" href="${esc(link)}" target="_blank" rel="noopener">${esc(label)}</a>` : '';
   $('gate').innerHTML = `<form class="note" onsubmit="return false"><h2>给你的 · For you</h2><p>${esc(n.note_zh)}</p>${n.note_en ? `<p class="en">${esc(n.note_en)}</p>` : ''}${media}<button type="button" class="btn go" data-noteshut>进入地图<small>Open the map</small></button></form>`;
 }
-function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button>${names?.note_id && names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
+function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
 async function enter() {
   try { await load() } catch (e) { console.error(e); return gate(`<form><h2>${two('连不上', "Can't connect")}</h2><p>${T('请检查网络。如果很久没打开过，数据库可能睡着了，要先在 Supabase 里唤醒。', 'Check your connection. If the map has not been used for a while, the database may be paused and need resuming in Supabase.')}</p><button type="button" class="btn go" data-retry>再试一次<small>Try again</small></button></form>`) }
   next(); if (!map) startMap();
