@@ -49,6 +49,7 @@ async function sign() {                                                  // priv
   for (const u of r.data || []) if (u.signedUrl) urls.set(u.path, { url: u.signedUrl, till: now + 864e5 });
 }
 const pics = p => photos.filter(f => f.place_id === p.id && urls.has(f.path));
+const isVid = f => /\.(mp4|mov|webm)$/i.test(f.path);
 async function refresh() {
   if (!ready || busy || document.hidden) return;
   try { if (await load()) draw() } catch (e) { console.warn(e) }
@@ -397,7 +398,7 @@ function jumpTo(k) {
 }
 
 /* ---------- drawing ---------- */
-const thumb = p => { const f = pics(p)[0], u = f ? urls.get(f.path).url : PX(p)[0]?.small || small(wimg(p)); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
+const thumb = p => { const f = pics(p).find(x => !isVid(x)), u = f ? urls.get(f.path).url : PX(p)[0]?.small || small(wimg(p)); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
 const list = () => {
   const v = places.filter(shown);
   $('list').innerHTML = v.length ? v.map(p => `<button data-open="${p.id}" style="--c:${col(p)}">${thumb(p)}<span><b>${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</b><small>${esc(T(p.name_en, p.name_zh))}</small><small>${esc(nm(p.added_by))}</small></span>${p.visited_on ? '<b style="color:var(--rose)">✓</b>' : '<i class="dot"></i>'}</button>`).join('')
@@ -424,7 +425,7 @@ function card() {
   const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? (p.kind === 'been' ? ['两人都去过（分开去的）', 'Both of us have been (separately)'] : ['两人都喜欢', 'Both of us like it']) : K[ks[0]];
   const az = p.about_zh || w.zh?.text, ae = p.about_en || w.en?.text, wl = (zh ? w.zh?.link || w.en?.link : w.en?.link || w.zh?.link) || '';
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
-  const figs = pics(p).map(f => `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
+  const figs = pics(p).map(f => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video><figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption></figure>` : `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
   for (const f of PX(p)) figs.push(`<figure><img src="${esc(f.src)}" alt="${esc(f.alt || p.name_en)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${T('图片：', 'Photo: ')}${esc(f.by)} / Pexels</a></figcaption></figure>`);
   const cfig = f => `<figure><img src="${esc(f.src)}" alt="${esc(f.alt)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.by)} / Wikimedia Commons${f.lic ? ' · ' + esc(f.lic) : ''}</a></figcaption></figure>`, cs = CM(p);
   if (cs[0]?.good) figs.push(cfig(cs.shift()));
@@ -440,7 +441,7 @@ ${az || ae ? `<p>${two(az, ae)}</p>` : ''}${usesWiki ? `<a class="src" href="${e
 ${sec('为什么', 'Why', p.why_zh, p.why_en)}${sec('想做什么', 'What to do', p.todo_zh, p.todo_en)}
 <div class="acts"><button class="btn go wide ${p.visited_on ? 'done' : ''}" data-visit aria-pressed="${!!p.visited_on}">${p.visited_on ? `✓ 一起去过<small>Visited together${p.visited_on === NODATE ? T('，日期未填', ', date not set') : ' · ' + esc(p.visited_on)}</small>` : '标记为一起去过<small>Mark as visited together</small>'}</button>
 ${mine ? (p.kind === 'been' ? '<button class="btn wide" data-metoo>我也去过<small>I\'ve been too</small></button>' : '<button class="btn wide" data-metoo>我也喜欢<small>I like it too</small></button>') : ''}
-<label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '上传照片<small>Add photos</small>'}<input id="file" type="file" accept="image/*" multiple ${busy ? 'disabled' : ''}></label>
+<label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '上传照片/视频<small>Add photos or videos</small>'}<input id="file" type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple ${busy ? 'disabled' : ''}></label>
 <a class="btn" href="${esc(dir)}" target="_blank" rel="noopener">怎么去<small>Directions</small></a>
 <button class="btn" data-edit>修改<small>Edit</small></button><button class="btn" data-del>删除地点<small>Delete place</small></button></div>${near(p)}</div>`;
   for (const [k, x] of rows) { const e = $('sheet').querySelector(`[data-row=${k}]`); if (e) e.scrollLeft = x }
@@ -532,18 +533,23 @@ async function shrink(file) {                                            // resi
 }
 async function upload(files) {
   const id = cur; busy = true; card(); let bad = 0, unread = 0;
+  const VID = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' }; let big = 0;
   for (const f of files) {
-    let b; try { b = await shrink(f) } catch { unread++; continue }
-    const path = `${id}/${crypto.randomUUID()}.jpg`;
+    let b, ext = 'jpg', type = 'image/jpeg';
+    if (f.type.startsWith('video/')) {
+      ext = VID[f.type] || (/\.mov$/i.test(f.name) ? 'mov' : /\.mp4$/i.test(f.name) ? 'mp4' : ''); type = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }[ext];
+      if (!ext) { unread++; continue } if (f.size > 50 * 1024 * 1024) { big++; continue } b = f;
+    } else { try { b = await shrink(f) } catch { unread++; continue } }
+    const path = `${id}/${crypto.randomUUID()}.${ext}`;
     try {
-      ok(await sb.storage.from(C.bucket).upload(path, b, { contentType: 'image/jpeg', cacheControl: '31536000' }));
+      ok(await sb.storage.from(C.bucket).upload(path, b, { contentType: type, cacheControl: '31536000' }));
       const r = await sb.from('photos').insert({ place_id: id, path, added_by: who }).select();
       if (r.error) { await sb.storage.from(C.bucket).remove([path]); throw r.error }
       photos.unshift(r.data[0]);
     } catch (e) { console.error(e); bad++ }
   }
   await sign().catch(console.warn); busy = false; draw(); if (mode === 'card') $('sheet').scrollTop = 0;
-  if (unread) toast('有照片打不开，请换成 JPG 或 PNG。', 'A photo could not be read. Try JPG or PNG.'); else if (bad) oops(Error('upload'));
+  if (big) toast('视频太大了，最多 50MB，大约手机拍的 20 秒。', 'That video is too big. The limit is 50 MB, about 20 seconds from a phone.'); else if (unread) toast('有文件打不开，照片请用 JPG 或 PNG，视频请用 MP4 或 MOV。', 'A file could not be read. Use JPG or PNG for photos, MP4 or MOV for videos.'); else if (bad) oops(Error('upload'));
 }
 
 /* ---------- sign-in, names ---------- */
@@ -555,12 +561,17 @@ function pwForm() {
   mode = 'pw'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('改密码', 'Change passcode')}</h2><br><form id="pwf"><label class="f"><span>新密码 <small>New passcode, at least 6 characters</small></span><input id="pw1" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label><label class="f"><span>再输入一次 <small>Type it again</small></span><input id="pw2" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label><p class="src">${T('换了以后，两个人都用新密码登录。已经登录的手机不受影响。', 'Both of you sign in with the new one. Phones already signed in stay signed in.')}</p><p class="bad" id="pwerr" role="alert"></p><button class="btn go">保存<small>Save</small></button></form></div>`;
   $('sheet').classList.add('open'); $('pw1').focus();
 }
-function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button><button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
+function noteShow() {
+  const n = names; if (!n?.note_id) return; keep.set('note', String(n.note_id));
+  const link = https(n.note_link), label = n.note_label || T('打开', 'Open');
+  $('gate').innerHTML = `<form class="note" onsubmit="return false"><h2>给你的 · For you</h2><p>${two(n.note_zh, n.note_en)}</p>${link ? `<a class="btn go" href="${esc(link)}" target="_blank" rel="noopener">${esc(label)}</a>` : ''}<button type="button" class="btn" data-noteshut>关闭<small>Close</small></button></form>`;
+}
+function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button>${names?.note_id && names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
 async function enter() {
   try { await load() } catch (e) { console.error(e); return gate(`<form><h2>${two('连不上', "Can't connect")}</h2><p>${T('请检查网络。如果很久没打开过，数据库可能睡着了，要先在 Supabase 里唤醒。', 'Check your connection. If the map has not been used for a while, the database may be paused and need resuming in Supabase.')}</p><button type="button" class="btn go" data-retry>再试一次<small>Try again</small></button></form>`) }
   next(); if (!map) startMap();
 }
-function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); gate(''); draw() }
+function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow() }
 
 /* ---------- events ---------- */
 const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = T(a, e); setTimeout(() => { if (b.isConnected && mode === 'card') card() }, 4000); return false };
@@ -598,6 +609,8 @@ document.addEventListener('click', async e => {
     else if (d.who) { who = d.who; keep.set('who', who); next() }
     else if ('switch' in d) { who = who === 'a' ? 'b' : 'a'; keep.set('who', who); settings() }
     else if ('pw' in d) pwForm();
+    else if ('note' in d) { shut(); noteShow() }
+    else if ('noteshut' in d) gate('');
     else if ('names' in d) { shut(); askNames() }
     else if ('out' in d) { await sb.auth.signOut({ scope: 'local' }); location.reload() }
     else if ('retry' in d) enter();

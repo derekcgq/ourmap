@@ -115,3 +115,5 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;g
 .vx{top:calc(12px + env(safe-area-inset-top));right:12px}.vnav{top:50%;margin-top:-24px}.vp{left:10px}.vn{right:10px}
 .vcount{position:absolute;top:calc(22px + env(safe-area-inset-top));left:0;right:0;margin:0;text-align:center;color:#fff;font-size:14px;pointer-events:none}
 @media (hover:none){.vnav{display:none}}
+.pics .vid{background:#000}.pics video{width:100%;height:100%;object-fit:contain;display:block}.pics .vid figcaption{bottom:auto;top:10px}
+.note p{margin:14px 0 18px;color:var(--ink);font-size:17px;line-height:1.6}.note p small{display:block;color:var(--soft);font-size:15px;margin-top:6px}.note .btn{margin-top:10px}
