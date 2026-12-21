@@ -5,7 +5,7 @@ const sb = supabase.createClient(C.url, C.key);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const keep = { get(k) { try { return localStorage.getItem('ourmap-' + k) } catch { return null } }, set(k, v) { try { localStorage.setItem('ourmap-' + k, v) } catch {} } };
 
-let zh = keep.get('lang') !== 'en', who = keep.get('who'), names = null, places = [], photos = [], ready = false;
+let zh = keep.get('lang') !== 'en', who = keep.get('who'), names = null, places = [], photos = [], msgs = [], ready = false, heard = '';
 let off = {}, tab = 'map', cur = null, mode = null, draft = null, map = null, markers = new Map(), busy = false;
 const wiki = new Map(), urls = new Map();
 
@@ -33,14 +33,15 @@ const ok = r => { if (r.error) throw r.error; return r.data };
 
 /* ---------- data ---------- */
 async function load() {
-  const [s, p, f] = await Promise.all([
+  const [s, p, f, m] = await Promise.all([
     sb.from('settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('places').select('*').order('created_at'),
-    sb.from('photos').select('*').order('created_at', { ascending: false })]).then(r => r.map(ok));
-  const before = JSON.stringify([names, places, photos]);
-  names = s; places = p; photos = f; ready = true;
+    sb.from('photos').select('*').order('created_at', { ascending: false }),
+    sb.from('messages').select('*').order('created_at')]).then(r => r.map(ok));
+  const before = JSON.stringify([names, places, photos, msgs]);
+  names = s; places = p; photos = f; msgs = m; ready = true;
   await sign();
-  return before !== JSON.stringify([names, places, photos]);
+  return before !== JSON.stringify([names, places, photos, msgs]);
 }
 async function sign() {                                                  // private photos need short-lived links
   const now = Date.now(), need = photos.filter(f => !(urls.get(f.path)?.till > now + 6e5)).map(f => f.path);
@@ -52,7 +53,7 @@ const pics = p => photos.filter(f => f.place_id === p.id && urls.has(f.path));
 const isVid = f => /\.(mp4|mov|webm)$/i.test(f.path);
 async function refresh() {
   if (!ready || busy || document.hidden) return;
-  try { if (await load()) draw() } catch (e) { console.warn(e) }
+  try { if (await load()) { draw(); if (mode === 'chat') chat(); else hear() } } catch (e) { console.warn(e) }
 }
 async function patch(p, v) { const r = ok(await sb.from('places').update(v).eq('id', p.id).select()); if (!r.length) throw Error('not saved'); Object.assign(p, r[0]); draw() }
 
@@ -407,7 +408,7 @@ const list = () => {
 function draw() {
   document.documentElement.lang = zh ? 'zh-CN' : 'en';
   document.title = $('ttl').textContent = T('一起去的地图', 'Places to go together');
-  $('lang').textContent = zh ? 'EN' : '中文'; $('gear').hidden = !ready || !names;
+  $('lang').textContent = zh ? 'EN' : '中文'; $('gear').hidden = !ready || !names; $('chat').hidden = !ready || !names || (who !== 'a' && who !== 'b'); const u = unread().length; $('unread').textContent = u || ''; $('unread').hidden = !u; $('chat').setAttribute('aria-label', u ? `留言 Messages, ${u} new` : '留言 Messages');
   if (!ready || !names) return;
   const v = places.filter(p => p.visited_on).length;
   $('prog').textContent = T(`一起去过 ${v} / ${places.length}`, `Visited together ${v} / ${places.length}`);
@@ -568,12 +569,38 @@ function noteShow() {
     : link ? `<a class="btn go" href="${esc(link)}" target="_blank" rel="noopener">${esc(label)}</a>` : '';
   $('gate').innerHTML = `<form class="note" onsubmit="return false"><h2>给你的</h2><p>${esc(n.note_zh)}</p>${media}<button type="button" class="btn go" data-noteshut>进入地图</button></form>`;
 }
+/* ---------- messages to each other ---------- */
+const unread = () => msgs.filter(m => m.from_who !== who && !m.read_at);
+const when = t => new Date(t).toLocaleString(zh ? 'zh-CN' : 'en-SG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+function hear() {                                                       // a gentle nudge when a new message arrives
+  const u = unread(), k = u.map(m => m.id).join();
+  if (u.length && k !== heard) toast(`${nm(other())}给你留言了，点右上角的 💬 看看`, `${nm(other())} left you a message. Tap 💬 at the top to read it`);
+  heard = k;
+}
+const other = () => who === 'a' ? 'b' : 'a';
+function chat() {
+  const old = $('m-text')?.value || '';
+  cur = null; mode = 'chat';
+  const list = msgs.map(m => { const me = m.from_who === who; return `<li class="${me ? 'me' : 'you'}"><span class="by">${esc(nm(m.from_who))} · ${esc(when(m.created_at))}${me && m.read_at ? ' · ' + T('已读', 'Read') : ''}</span><p>${esc(m.body)}</p>${me ? `<button class="del" data-mdel="${m.id}">${T('删除', 'Delete')}</button>` : ''}</li>` }).join('');
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${two('留言', 'Messages')}</h2>${list ? `<ul class="msgs" id="msgs">${list}</ul>` : `<p class="empty">${T(`还没有留言。写一句给${nm(other())}吧。`, `No messages yet. Write something to ${nm(other())}.`)}</p>`}<label class="f">${T(`写给${nm(other())}`, `To ${nm(other())}`)}<textarea id="m-text" rows="3" maxlength="1000">${esc(old)}</textarea></label><div class="acts"><button class="btn go wide" data-send>${two('发送', 'Send')}</button></div></div>`;
+  $('sheet').classList.add('open');
+  const l = $('msgs'); if (l) l.scrollTop = l.scrollHeight;
+  const u = unread(); heard = '';
+  if (u.length) { const at = new Date().toISOString(); u.forEach(m => m.read_at = at); draw(); sb.from('messages').update({ read_at: at }).in('id', u.map(m => m.id)).then(r => r.error && console.warn(r.error)) }
+}
+async function send(b) {
+  const t = $('m-text'), body = t.value.trim(); if (!body) return t.focus();
+  b.disabled = true;
+  try { const r = ok(await sb.from('messages').insert({ from_who: who, body }).select()); msgs.push(...r); t.value = ''; chat(); toast('已发送', 'Sent') }
+  catch (e) { oops(e); b.disabled = false }
+}
+
 function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; $('sheet').classList.add('open') }
 async function enter() {
   try { await load() } catch (e) { console.error(e); return gate(`<form><h2>${two('连不上', "Can't connect")}</h2><p>${T('请检查网络。如果很久没打开过，数据库可能睡着了，要先在 Supabase 里唤醒。', 'Check your connection. If the map has not been used for a while, the database may be paused and need resuming in Supabase.')}</p><button type="button" class="btn go" data-retry>再试一次<small>Try again</small></button></form>`) }
   next(); if (!map) startMap();
 }
-function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow() }
+function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow(); else hear() }
 
 /* ---------- events ---------- */
 const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = T(a, e); setTimeout(() => { if (b.isConnected && mode === 'card') card() }, 4000); return false };
@@ -581,8 +608,11 @@ document.addEventListener('click', async e => {
   if (e.target.closest('[data-claude]')) copy(askText(asking.q));         // spare copy, in case the link opens blank
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, p = places.find(q => q.id === cur);
   try {
-    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (map?.isStyleLoaded()) labels() }
+    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
+    else if (b.id === 'chat') chat();
+    else if ('send' in d) await send(b);
+    else if (d.mdel) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('再点一次就删除', 'Tap again to delete'); return } ok(await sb.from('messages').delete().eq('id', d.mdel)); msgs = msgs.filter(m => m.id !== d.mdel); chat() }
     else if (d.open) open(d.open);
     else if (d.chip) { off[d.chip] = !off[d.chip]; draw() }
     else if (d.jump) jumpTo(d.jump);
@@ -612,7 +642,7 @@ document.addEventListener('click', async e => {
     else if ('switch' in d) { who = who === 'a' ? 'b' : 'a'; keep.set('who', who); settings() }
     else if ('pw' in d) pwForm();
     else if ('note' in d) { shut(); noteShow() }
-    else if ('noteshut' in d) gate('');
+    else if ('noteshut' in d) { gate(''); hear() }
     else if ('names' in d) { shut(); askNames() }
     else if ('out' in d) { await sb.auth.signOut({ scope: 'local' }); location.reload() }
     else if ('retry' in d) enter();

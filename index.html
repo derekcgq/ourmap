@@ -8,11 +8,11 @@
 <title>一起去的地图</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 56'%3E%3Cpath d='M23 54C18 44 4 36 4 22a19 19 0 0 1 38 0C42 36 28 44 23 54z' fill='%231f5f6b'/%3E%3Cpath d='M23 31l-8-8a5 5 0 0 1 8-6a5 5 0 0 1 8 6z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header><h1><span id="ttl">一起去的地图</span><small id="prog" aria-live="polite"></small></h1>
-<button id="lang" aria-label="Switch language 切换语言">EN</button><button id="gear" aria-label="设置 Settings" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>
+<button id="chat" aria-label="留言 Messages" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><b id="unread" hidden></b></button><button id="lang" aria-label="Switch language 切换语言">EN</button><button id="gear" aria-label="设置 Settings" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>
 <nav id="chips" aria-label="筛选 Filter"></nav>
 <main>
 <div id="map"></div>
@@ -28,6 +28,6 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js?v=2"></script>
 <script src="guide.js?v=12"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>
