@@ -13,7 +13,7 @@ A private, bilingual (Chinese and English) map of places to go together. A stati
 - Time capsule letters, sealed on the server until the day they open
 - Keepsake: the whole story as a printable page, saved as PDF from the print menu
 - What's new: a card after opening the map listing what the other person added, a short note while it is open, and a dot on the Story tab
-- Email alerts (optional): a short summary every 15 minutes, set per person in settings. Needs a free Brevo account: verify a sender address there, then in the Supabase SQL editor run `update ourmap_private.mail set api_key = '<your Brevo key>', from_email = '<your verified sender>';`. Never put the key in this repo.
+- Email alerts (optional): a short summary every 15 minutes, set per person in settings. Sent through a Gmail account made just for the map: turn on 2-Step Verification, create an app password, then in the Supabase SQL editor run `update ourmap_private.mail set from_email = '<that Gmail>', api_key = '<its app password>';`. Never put the password in this repo.
 - Messages to each other (💬 at the top) as a conversation: photos, videos, tappable links with YouTube previews, unread count and "read" marks
 - One-time welcome message for one person, with an optional YouTube video
 - Settings: names, who is using this phone, change passcode, lock

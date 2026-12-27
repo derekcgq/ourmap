@@ -1,6 +1,7 @@
 // Emails a short summary of new changes to the other person. Called every 15 minutes by the database.
-// Stays off until a Brevo key and a verified sender address are set (see README).
+// Sends through Gmail (smtp.gmail.com, port 465) with an app password. Stays off until one is set (see README).
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6.9.16';
 
 const SITE = 'https://derekcgq.github.io/ourmap/';
 const esc = (s: string) => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -19,9 +20,20 @@ Deno.serve(async req => {
   const tok = req.headers.get('x-ourmap') || '';
   if (!tok) return new Response('not allowed', { status: 401 });
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-  const { data, error } = await sb.rpc('ourmap_mail_take', { tok });
+  const test = (await req.json().catch(() => ({})))?.test === true;
+  const { data, error } = await sb.rpc(test ? 'ourmap_mail_peek' : 'ourmap_mail_take', { tok });
   if (error) return new Response('not allowed', { status: 401 });
   if (data.off) return Response.json({ off: true });
+  const gmail = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: data.from, pass: String(data.key).replace(/\s+/g, '') } });
+  if (test) {                                                          // one test email to each address that is set
+    const out: Record<string, string> = {};
+    for (const k of ['a', 'b']) {
+      const address = data.to?.[k]; if (!address) { out[k] = 'no address'; continue }
+      try { await gmail.sendMail({ from: { name: '一起去的地图', address: data.from }, to: address, subject: '一起去的地图：邮件提醒已开启', text: `你好 ${data.names?.[k] || ''}，以后有新动态会发邮件到这里。\nHi ${data.names?.[k] || ''}, alerts from our map will come to this address.\n\n${SITE}` }); out[k] = 'sent' }
+      catch (e) { out[k] = 'failed: ' + String(e).slice(0, 160) }
+    }
+    return Response.json({ test: out });
+  }
   const items: Item[] = data.items || [];
   const sent: string[] = [];
   for (const from of ['a', 'b'] as const) {
@@ -39,12 +51,8 @@ ${rows.map(r => `<p style="background:#eef2f3;border-radius:12px;padding:10px 14
 <p style="margin:20px 0"><a href="${SITE}" style="background:#1f5f6b;color:#fff;text-decoration:none;border-radius:12px;padding:12px 20px;display:inline-block">打开地图 · Open the map</a></p>
 <p style="color:#8a979d;font-size:12px">不想收邮件？在地图的设置里把邮箱删掉就好。To stop these emails, clear your address in the map's settings.</p></div>`;
     const text = `${who}有新动态 / New from ${who}\n\n` + rows.map(r => `- ${r.zh} (${who} ${r.en})${r.names ? '：' + r.names : ''}`).join('\n') + `\n\n${SITE}`;
-    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': Deno.env.get('BREVO_API_KEY') || data.key, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ sender: { name: '一起去的地图', email: Deno.env.get('MAIL_FROM') || data.from }, to: [{ email: address }], subject: `一起去的地图：${who}有新动态`, htmlContent: html, textContent: text }),
-    });
-    if (r.ok) sent.push(to); else console.error('send failed', r.status, await r.text());
+    try { await gmail.sendMail({ from: { name: '一起去的地图', address: data.from }, to: address, subject: `一起去的地图：${who}有新动态`, html, text }); sent.push(to) }
+    catch (e) { console.error('send failed', String(e)) }
   }
   return Response.json({ sent });
 });
