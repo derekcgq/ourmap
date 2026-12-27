@@ -215,3 +215,10 @@ select{font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px
 .bk-cover h1{flex:none}
 @media (max-width:420px){#tabs{gap:6px}#tabs button{padding:0 10px;font-size:14px}}
 @media (max-width:374px){#tabs small{display:none}}
+.mof{gap:12px;margin-top:12px}
+.mof>textarea{min-height:130px;font-size:17px;line-height:1.55}
+.mo-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.mo-date{display:grid;gap:2px;font-size:13px;color:var(--soft)}.mo-date input{min-height:54px}
+.mof .pics{border-radius:12px}.mof .pics figure{height:200px}
+.mof .pends{margin:0}
+.linkbtn{color:var(--soft);font-size:14px;text-decoration:underline;justify-self:center}

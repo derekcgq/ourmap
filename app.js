@@ -678,7 +678,7 @@ ${ps.length ? `<div class="pics" data-row="mp-${m.id}" tabindex="0">${ps.map(f =
 <div class="mo-in"><p class="mo-day">${dayLabel(m)}</p><h3>${esc(mTitle(m))}</h3>
 ${p && m.title ? `<button class="mo-place" data-open="${p.id}" style="--c:${col(p)}"><i class="dot"></i>${esc(pName(p))}</button>` : p ? `<button class="mo-place" data-open="${p.id}" style="--c:${col(p)}"><i class="dot"></i>${T('在地图上看', 'See on the map')}</button>` : ''}
 ${st ? `<p class="mo-story">${st}</p>` : ''}${memBox('a', m.mem_a)}${memBox('b', m.mem_b)}
-<div class="mo-acts"><button class="btn" data-medit="${m.id}">${m['mem_' + who] ? '修改 · 加照片<small>Edit or add photos</small>' : '写下我的记忆<small>Add my memory</small>'}</button></div>
+<div class="mo-acts"><button class="btn" data-medit="${m.id}">${m['mem_' + who] ? '修改 · 加照片<small>Edit or add photos</small>' : '✏️ 写下我的记忆<small>Add my memory</small>'}</button></div>
 ${!m['mem_' + o] && m['mem_' + who] ? `<p class="src">${esc(T(`等${nm(o)}也写下这一天`, `Waiting for ${nm(o)}'s side of this day`))}</p>` : ''}</div></article>`;
 }
 function story() {
@@ -711,37 +711,43 @@ function here(p) {                                                     // the mo
   if (!ms.length && !p.visited_on) return '';
   return `<section class="near"><h3>我们在这里的回忆 · Our moments here</h3>${ms.map(m => `<button class="here" data-medit="${m.id}"><b>${dayLabel(m)}</b><span>${esc((m.story || m['mem_' + who] || m.mem_a || m.mem_b || m.title || T('还没写回忆，点这里写', 'No memory written yet. Tap to add one')).slice(0, 90))}</span></button>`).join('')}<button class="btn" data-mnew="${p.id}">又一起来了一次<small>We came again: add this visit</small></button></section>`;
 }
+let mpend = [];                                                         // photos picked for this moment, sent on save
 function mform() {
-  mode = 'moment'; cur = null; const m = md, o = other(), saved = m.id && moments.find(x => x.id === m.id);
-  const opts = places.slice().sort((a, b) => (b.visited_on ? 1 : 0) - (a.visited_on ? 1 : 0) || pName(a).localeCompare(pName(b), zh ? 'zh' : 'en')).map(p => `<option value="${p.id}" ${m.place_id === p.id ? 'selected' : ''}>${esc(pName(p))}</option>`).join('');
+  mode = 'moment'; cur = null; const m = md, o = other(), saved = m.id && moments.find(x => x.id === m.id), p = places.find(x => x.id === m.place_id);
+  const opts = places.slice().sort((a, b) => (b.visited_on ? 1 : 0) - (a.visited_on ? 1 : 0) || pName(a).localeCompare(pName(b), zh ? 'zh' : 'en')).map(x => `<option value="${x.id}" ${m.place_id === x.id ? 'selected' : ''}>${esc(pName(x))}</option>`).join('');
   const ps = saved ? photos.filter(f => urls.has(f.path) && (f.moment_id === m.id || (firstHere(saved) && f.place_id === saved.place_id && !f.moment_id))) : [];
-  $('sheet').innerHTML = `${X}<div class="in"><h2>${m.id ? two('这个回忆', 'This moment') : two('记录一个回忆', 'Add a moment')}</h2><br><form id="mof" onsubmit="return false">
-<label class="f"><span>哪一天 <small>Date (leave empty if unsure)</small></span><input id="mo-day" type="date" max="${today()}" value="${esc(m.happened_on)}"></label>
-<label class="f"><span>在哪里 <small>Where</small></span><select id="mo-place"><option value="">${T('不是一个地方（一通电话、一句话、一种感觉）', 'Not a place (a call, a message, a feeling)')}</option>${opts}</select></label>
-<label class="f"><span>标题 <small>Title, optional</small></span><input id="mo-title" maxlength="120" value="${esc(m.title)}" placeholder="${esc(T('比如：第一次说想你', 'e.g. The first time we said "I miss you"'))}"></label>
-<label class="f"><span>发生了什么 <small>What happened</small></span><textarea id="mo-story" rows="3" maxlength="2000">${esc(m.story)}</textarea></label>
-<label class="f"><span>${esc(T(`我的记忆（${nm(who)}写）`, `My memory (${nm(who)})`))} <small>${T('这一栏只有你写', 'Only you write this part')}</small></span><textarea id="mo-mine" rows="4" maxlength="2000" placeholder="${esc(T('那天你的感受…', 'How that day felt to you…'))}">${esc(m.mine)}</textarea></label>
+  const more = m.title || m.story || (!m.place_id && saved);
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${saved ? esc(mTitle(saved)) : p ? esc(pName(p)) : two('记录这一刻', 'Save this moment')}</h2><form id="mof" class="mof" onsubmit="return false">
+<textarea id="mo-mine" rows="5" maxlength="2000" aria-label="${esc(T('我的记忆', 'My memory'))}" placeholder="${esc(T('那天发生了什么？你的感受…', 'What happened? How did it feel?'))}">${esc(m.mine)}</textarea>
 ${saved && saved['mem_' + o] ? memBox(o, saved['mem_' + o]) : ''}
-<label class="tick"><input id="mo-star" type="checkbox" ${m.star ? 'checked' : ''}><span>⭐ 重要时刻 <small>A milestone: first date, first trip, an anniversary…</small></span></label>
-${saved ? `<div class="mo-photos">${ps.length ? `<div class="pics" data-row="mph" tabindex="0">${ps.map(f => media(f, true)).join('')}</div>` : ''}<label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '加照片/视频<small>Add photos or videos</small>'}<input id="mo-file" type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple ${busy ? 'disabled' : ''}></label></div>` : `<p class="src">${T('保存后就可以加照片和视频。', 'You can add photos and videos after saving.')}</p>`}
+${ps.length ? `<div class="pics" data-row="mph" tabindex="0">${ps.map(f => media(f, true)).join('')}</div>` : ''}
+${mpend.length ? `<div class="pends">${mpend.map((f, i) => `<span class="pend">${f.type.startsWith('video/') ? '🎬' : '🖼️'} ${esc(f.name.slice(0, 22))}<button type="button" data-mounpend="${i}" aria-label="${T('移除', 'Remove')}">×</button></span>`).join('')}</div>` : ''}
+<div class="mo-row"><label class="btn">${busy ? '正在上传…<small>Uploading…</small>' : '📷 加照片/视频<small>Add photos</small>'}<input id="mo-file" type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple ${busy ? 'disabled' : ''}></label>
+<label class="mo-date"><span>${T('日期', 'Date')}</span><input id="mo-day" type="date" max="${today()}" value="${esc(m.happened_on)}"></label></div>
+<label class="tick"><input id="mo-star" type="checkbox" ${m.star ? 'checked' : ''}><span>⭐ ${T('重要时刻', 'Milestone')}</span></label>
+<details ${more ? 'open' : ''}><summary>${T('更多：地点、标题', 'More: place, title')}</summary><div class="more">
+<label class="f"><span>在哪里 <small>Where</small></span><select id="mo-place"><option value="">${T('不是一个地方', 'Not a place')}</option>${opts}</select></label>
+<label class="f"><span>标题 <small>Title</small></span><input id="mo-title" maxlength="120" value="${esc(m.title)}" placeholder="${esc(T('比如：第一次说想你', 'e.g. The first "I miss you"'))}"></label>
+<label class="f"><span>一起的描述 <small>Shared note, for both of us</small></span><textarea id="mo-story" rows="2" maxlength="2000">${esc(m.story)}</textarea></label></div></details>
 <p class="bad" id="moerr" role="alert"></p>
-<div class="acts"><button class="btn go wide" data-msave>${saved ? '保存<small>Save</small>' : '保存，然后加照片<small>Save, then add photos</small>'}</button>${saved ? '<button class="btn wide" data-momdel>删除这个回忆<small>Delete this moment</small></button>' : ''}</div></form></div>`;
+<button class="btn go" data-msave ${busy ? 'disabled' : ''}>保存<small>Save</small></button>${saved ? `<button type="button" class="linkbtn" data-momdel>${T('删除这个回忆', 'Delete this moment')}</button>` : ''}</form></div>`;
   openSheet();
 }
 function mgrab() { if ($('mof')) Object.assign(md, { happened_on: $('mo-day').value, place_id: $('mo-place').value, title: $('mo-title').value.trim(), story: $('mo-story').value.trim(), mine: $('mo-mine').value.trim(), star: $('mo-star').checked }) }
 async function msave(b) {
   mgrab(); const m = md;
-  if (!m.place_id && !m.title && !m.story && !m.mine) return $('moerr').textContent = T('请写上标题或发生了什么。', 'Please add a title or what happened.');
-  b.disabled = true;
+  if (!m.place_id && !m.title && !m.story && !m.mine && !mpend.length) { $('moerr').textContent = T('写几句话，或者加一张照片。', 'Write a few words or add a photo.'); return $('mo-mine').focus() }
+  b.disabled = true; busy = true;
   const v = { place_id: m.place_id || null, happened_on: m.happened_on || null, title: m.title, story: m.story, star: m.star, ['mem_' + who]: m.mine };
   try {
     const r = ok(await (m.id ? sb.from('moments').update(v).eq('id', m.id) : sb.from('moments').insert({ ...v, created_by: who })).select());
     if (!r.length) throw Error('not saved');
-    await load(); draw(); toast('已保存', 'Saved');
-    if (!m.id) { md.id = r[0].id; mform() } else { md = null; shut() }
-  } catch (x) { b.disabled = false; oops(x) }
+    if (mpend.length) { toast('正在上传照片…', 'Uploading photos…'); await upFiles(mpend, { place_id: r[0].place_id, moment_id: r[0].id }) }
+    mpend = []; busy = false; await load(); md = null; shut(); tab = 'story'; draw(); toast('已保存', 'Saved');
+    setTimeout(() => document.getElementById('m-' + r[0].id)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
+  } catch (x) { busy = false; b.disabled = false; oops(x) }
 }
-async function mupload(files) { if (!md?.id) return; mgrab(); busy = true; mform(); const m = moments.find(x => x.id === md.id); await upFiles(files, { place_id: m?.place_id || null, moment_id: md.id }); busy = false; draw(); if (mode === 'moment') mform() }
+function mupload(files) { mgrab(); mpend = [...mpend, ...files].slice(0, 20); mform() }
 function capForm() {
   mode = 'capsule'; cur = null; const o = other(), an = nextAnniv();
   $('sheet').innerHTML = `${X}<div class="in"><h2>${two('写一封时光信', 'Write a time capsule letter')}</h2><p class="src">${esc(T(`信会封起来，到了那天${nm(o)}才能打开。封好以后，你自己也看不到了。`, `The letter is sealed until the day you choose. Once sealed, not even you can read it until then.`))}</p><br><form id="cpf" onsubmit="return false">
@@ -803,9 +809,10 @@ document.addEventListener('click', async e => {
     if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (mode === 'moment') { mgrab(); mform() } if (mode === 'capsule') { cgrab(); capForm() } if (mode === 'since') sinceForm(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
     else if (b.id === 'chat') chat();
-    else if ('mnew' in d) { md = { id: null, place_id: d.mnew || '', happened_on: today(), title: '', story: '', mine: '', star: false }; mform(); $('sheet').scrollTop = 0 }
-    else if (d.medit) { const m = moments.find(x => x.id === d.medit); md = { id: m.id, place_id: m.place_id || '', happened_on: m.happened_on || '', title: m.title, story: m.story, mine: m['mem_' + who], star: m.star }; mform(); $('sheet').scrollTop = 0 }
+    else if ('mnew' in d) { mpend = []; md = { id: null, place_id: d.mnew || '', happened_on: today(), title: '', story: '', mine: '', star: false }; mform(); $('sheet').scrollTop = 0 }
+    else if (d.medit) { mpend = []; const m = moments.find(x => x.id === d.medit); md = { id: m.id, place_id: m.place_id || '', happened_on: m.happened_on || '', title: m.title, story: m.story, mine: m['mem_' + who], star: m.star }; mform(); $('sheet').scrollTop = 0 }
     else if ('msave' in d) await msave(b);
+    else if (d.mounpend) { mgrab(); mpend.splice(+d.mounpend, 1); mform() }
     else if ('momdel' in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('再点一次就删除这个回忆', 'Tap again to delete this moment'); return } const ps = photos.filter(f => f.moment_id === md.id && !f.place_id).map(f => f.path); ok(await sb.from('moments').delete().eq('id', md.id)); if (ps.length) await sb.storage.from(C.bucket).remove(ps); await load(); md = null; shut(); draw() }
     else if ('cnew' in d) { cd = { body: '', open_on: '' }; capForm() }
     else if (d.cday) { $('cp-day').value = d.cday }
