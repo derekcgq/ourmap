@@ -33,17 +33,18 @@ const ok = r => { if (r.error) throw r.error; return r.data };
 
 /* ---------- data ---------- */
 async function load() {
-  const [s, p, f, m, mo, ca] = await Promise.all([
+  const [s, p, f, m, mo, ca, ac] = await Promise.all([
     sb.from('settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('places').select('*').order('created_at'),
     sb.from('photos').select('*').order('created_at', { ascending: false }),
     sb.from('messages').select('*').order('created_at'),
     sb.from('moments').select('*').order('created_at'),
-    sb.rpc('ourmap_capsules')]).then(r => r.map(ok));
-  const before = JSON.stringify([names, places, photos, msgs, moments, caps]);
-  names = s; places = p; photos = f; msgs = m; moments = mo; caps = ca; ready = true;
+    sb.rpc('ourmap_capsules'),
+    sb.from('activity').select('*').order('id', { ascending: false }).limit(300)]).then(r => r.map(ok));
+  const before = JSON.stringify([names, places, photos, msgs, moments, caps, acts]);
+  names = s; places = p; photos = f; msgs = m; moments = mo; caps = ca; acts = ac; ready = true;
   await sign();
-  return before !== JSON.stringify([names, places, photos, msgs, moments, caps]);
+  return before !== JSON.stringify([names, places, photos, msgs, moments, caps, acts]);
 }
 async function sign() {                                                  // private photos need short-lived links
   const now = Date.now(), need = [...photos, ...msgs.filter(m => m.path)].filter(f => !(urls.get(f.path)?.till > now + 6e5)).map(f => f.path);
@@ -55,7 +56,7 @@ const pics = p => photos.filter(f => f.place_id === p.id && urls.has(f.path));
 const isVid = f => /\.(mp4|mov|webm)$/i.test(f.path);
 async function refresh() {
   if (!ready || busy || document.hidden) return;
-  try { if (await load()) { draw(); if (mode === 'chat') chat(); else hear() } } catch (e) { console.warn(e) }
+  try { if (await load()) { draw(); if (mode === 'chat') chat(); else hear(); live() } } catch (e) { console.warn(e) }
 }
 async function patch(p, v) { const r = ok(await sb.from('places').update(v).eq('id', p.id).select()); if (!r.length) throw Error('not saved'); Object.assign(p, r[0]); if ('visited_on' in v) await load().catch(console.warn); draw() }
 
@@ -417,9 +418,9 @@ function draw() {
   const sx = $('chips').scrollLeft;
   $('chips').innerHTML = Object.entries(KIND()).map(([k, c]) => `<button data-chip="${k}" aria-pressed="${!off[k]}" style="--c:var(${c[2]})"><i class="dot"></i><span>${two(c[0], c[1])}</span></button>`).join(''); $('chips').scrollLeft = sx;
   $('jump').innerHTML = `<button class="ask" data-ask><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>${T('找地方：搜索或问一问', 'Find a place: search or ask')}</button>` + (tab !== 'map' ? [] : [['all', '全部', 'All'], ['sg', '新加坡', 'Singapore'], ['near', '周边', 'Nearby'], ['cn', '中国', 'China']].map(([k, a, b]) => `<button data-jump="${k}">${T(a, b)}</button>`)).join('');
-  $('tabs').innerHTML = [['map', '地图', 'Map'], ['list', '列表', 'List'], ['story', '故事', 'Story']].map(([k, a, b]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${a} <small>${b}</small></button>`).join('') + `<button class="add" data-add>＋ 添加 <small>Add</small></button>`;
+  $('tabs').innerHTML = [['map', '地图', 'Map'], ['list', '列表', 'List'], ['story', '故事', 'Story']].map(([k, a, b]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${a} <small>${b}</small>${k === 'story' && tab !== 'story' && storyNew() ? '<i class="newdot" aria-label="new"></i>' : ''}</button>`).join('') + `<button class="add" data-add>＋ 添加 <small>Add</small></button>`;
   $('map').style.visibility = tab === 'map' ? '' : 'hidden'; $('jump').hidden = !$('pick').hidden || tab === 'story'; $('list').hidden = tab !== 'list'; $('story').hidden = tab !== 'story';
-  pins(); list(); if (tab === 'story') story(); if (mode === 'card') card(); wikiAll();
+  pins(); list(); if (tab === 'story') { story(); storySeen() } if (mode === 'card') card(); wikiAll();
 }
 const X = '<button class="x" data-shut aria-label="关闭 Close">×</button>';
 const sec = (a, b, x, y) => x || y ? `<h3>${a} · ${b}</h3><p>${two(x, y)}</p>` : '';
@@ -576,6 +577,39 @@ function noteShow() {
   $('gate').innerHTML = `<form class="note" onsubmit="return false"><h2>给你的</h2><p>${esc(n.note_zh)}</p>${media}<button type="button" class="btn go" data-noteshut>进入地图</button></form>`;
 }
 /* ---------- messages to each other ---------- */
+/* ---------- what's new from the other person ---------- */
+let acts = [], liveTop = null;
+const VERB = { place: ['加了地方', 'added a place'], moment: ['记录了回忆', 'saved a moment'], memory: ['写下了记忆', 'wrote a memory'], photo: ['上传了照片', 'added photos'], message: ['给你留言', 'left you a message'], letter: ['封了一封时光信给你 🔒', 'sealed a time capsule letter for you 🔒'] };
+const fresh_ = since => acts.filter(a => a.who !== who && (!since || a.created_at > since));
+const markSeen = () => keep.set('seen-' + who, acts[0]?.created_at || new Date().toISOString());
+function newsLines(list) {
+  const g = {}; for (const a of list.slice().reverse()) (g[a.what] ||= []).push(a);
+  const names_ = l => [...new Set(l.map(a => a.label).filter(Boolean))].slice(0, 3).join(T('、', ', '));
+  const row = (k, zh_, en_) => { const l = g[k]; if (!l) return ''; const n = l.length, x = names_(l); return `<li>${esc(T(zh_(n), en_(n)))}${x && k !== 'message' && k !== 'letter' ? `<small>${esc(x)}</small>` : ''}</li>` };
+  return row('place', n => `加了 ${n} 个地方`, n => `Added ${n} place${n > 1 ? 's' : ''}`)
+    + row('moment', n => `记录了 ${n} 个回忆`, n => `Saved ${n} moment${n > 1 ? 's' : ''}`)
+    + row('memory', n => `写下了 ${n} 段记忆`, n => `Wrote ${n} memor${n > 1 ? 'ies' : 'y'}`)
+    + row('photo', n => `上传了 ${n} 张照片或视频`, n => `Added ${n} photo${n > 1 ? 's or videos' : ' or video'}`)
+    + row('message', n => `给你留言 ${n} 条`, n => `Left you ${n} message${n > 1 ? 's' : ''}`)
+    + row('letter', n => `给你封了 ${n} 封时光信 🔒`, n => `Sealed ${n} time capsule letter${n > 1 ? 's' : ''} for you 🔒`);
+}
+function whatsNew() {                                                  // once after opening: what changed since last time
+  const since = keep.get('seen-' + who); if (!since) { markSeen(); return false }
+  const list = fresh_(since); if (!list.length) return false;
+  markSeen(); const onlyMsg = list.every(a => a.what === 'message');
+  gate(`<form class="note news" onsubmit="return false"><h2>✨ ${esc(T(`${nm(other())}有新动态`, `New from ${nm(other())}`))}</h2><p class="src">${T('自从你上次打开以后', 'Since you last opened the map')}</p><ul>${newsLines(list)}</ul>
+<button type="button" class="btn go" data-newsgo="${onlyMsg ? 'chat' : 'story'}">去看看<small>Show me</small></button><button type="button" class="btn" data-noteshut data-after="news">${T('好的', 'OK')}</button></form>`);
+  return true;
+}
+const after = () => { if (!whatsNew() && !otd()) hear() };
+function live() {                                                     // while the map is open: a short note for each new change
+  const top = acts[0]?.id ?? 0; if (liveTop === null) { liveTop = top; return }
+  const list = acts.filter(a => a.id > liveTop && a.who !== who && a.what !== 'message'); liveTop = top;
+  if (!list.length) return; markSeen(); const a = list[0];
+  toast(`${nm(a.who)}刚刚${VERB[a.what][0]}${a.label && a.what !== 'letter' ? '：' + a.label : ''}`, `${nm(a.who)} just ${VERB[a.what][1]}${a.label && a.what !== 'letter' ? ': ' + a.label : ''}`);
+}
+const storyNew = () => { const s = keep.get('story-' + who); return s ? fresh_(s).filter(a => a.what !== 'message' && a.what !== 'place').length : 0 };
+const storySeen = () => keep.set('story-' + who, acts[0]?.created_at || new Date().toISOString());
 const unread = () => msgs.filter(m => m.from_who !== who && !m.read_at);
 function hear() {                                                       // a gentle nudge when a new message arrives
   const u = unread(), k = u.map(m => m.id).join();
@@ -766,6 +800,12 @@ async function csave(b) {
   try { ok(await sb.from('capsules').insert({ from_who: who, body: cd.body.trim(), open_on: cd.open_on })); cd = null; await load(); shut(); tab = 'story'; draw(); toast('信封好了 🔒', 'Letter sealed 🔒') }
   catch (x) { b.disabled = false; oops(x) }
 }
+async function mailForm() {
+  mode = 'mail'; cur = null; const v = names?.['email_' + who] || '';
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${two('邮件提醒', 'Email alerts')}</h2><p class="src">${esc(T(`${nm(other())}加了地方、照片、回忆、留言或时光信时，大约每 15 分钟汇总发一封邮件给你。邮件里只写有什么新动态，不写回忆和信的内容。`, `When ${nm(other())} adds a place, photos, a memory, a message or a letter, you get one short summary email, about every 15 minutes. It says what is new, not what the memories or letters say.`))}</p><br><form onsubmit="return false"><label class="f"><span>${esc(T(`我的邮箱（${nm(who)}）`, `My email (${nm(who)})`))} <small>${T('留空就不发邮件', 'Leave empty for no emails')}</small></span><input id="mail-to" type="email" inputmode="email" autocomplete="email" maxlength="200" value="${esc(v)}"></label><p class="src" id="mail-ready"></p><p class="bad" id="mailerr" role="alert"></p><button class="btn go" data-mailsave>保存<small>Save</small></button></form></div>`;
+  openSheet();
+  const { data } = await sb.rpc('ourmap_mail_ready'); if (mode === 'mail' && $('mail-ready') && !data) $('mail-ready').textContent = T('发信服务还没接好，接好之前邮箱会先存着，不会发邮件。', 'Sending is not connected yet. Your address is saved and emails start once it is.');
+}
 function sinceForm() { mode = 'since'; cur = null; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('在一起的日子', 'The day we got together')}</h2><br><form onsubmit="return false"><label class="f"><span>日期 <small>Date</small></span><input id="since-d" type="date" max="${today()}" value="${esc(names?.since || '')}"></label><p class="src">${T('用来算“在一起第几天”，以及一百天、周年的倒数。', 'Used for the day counter and the countdown to 100-day marks and anniversaries.')}</p><button class="btn go" data-sincesave>保存<small>Save</small></button></form></div>`; openSheet() }
 function otd() {                                                       // "on this day": once a day, after the banner
   const t = today(); if (keep.get('otd') === t) return false;
@@ -793,12 +833,12 @@ ${list.map(m => { const ps = mPics(m).filter(f => !isVid(f)).slice(0, 2), st = m
   v.querySelector('[data-bclose]').focus();
 }
 
-function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button><button class="btn wide" data-since>在一起的日子：${names?.since ? esc(fmtDay(names.since)) : T('还没设', 'not set')}<small>The day we got together</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; openSheet() }
+function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button><button class="btn wide" data-since>在一起的日子：${names?.since ? esc(fmtDay(names.since)) : T('还没设', 'not set')}<small>The day we got together</small></button><button class="btn wide" data-mail>📧 邮件提醒：${names?.['email_' + who] ? esc(names['email_' + who]) : T('关', 'off')}<small>Email me when ${esc(nm(other()))} adds something</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; openSheet() }
 async function enter() {
   try { await load() } catch (e) { console.error(e); return gate(`<form><h2>${two('连不上', "Can't connect")}</h2><p>${T('请检查网络。如果很久没打开过，数据库可能睡着了，要先在 Supabase 里唤醒。', 'Check your connection. If the map has not been used for a while, the database may be paused and need resuming in Supabase.')}</p><button type="button" class="btn go" data-retry>再试一次<small>Try again</small></button></form>`) }
   next(); if (!map) startMap();
 }
-function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow(); else if (!otd()) hear() }
+function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow(); else after(); if (!keep.get('story-' + who)) storySeen(); live() }
 
 /* ---------- events ---------- */
 const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = T(a, e); setTimeout(() => { if (b.isConnected && mode === 'card') card() }, 4000); return false };
@@ -806,7 +846,7 @@ document.addEventListener('click', async e => {
   if (e.target.closest('[data-claude]')) copy(askText(asking.q));         // spare copy, in case the link opens blank
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, p = places.find(q => q.id === cur);
   try {
-    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (mode === 'moment') { mgrab(); mform() } if (mode === 'capsule') { cgrab(); capForm() } if (mode === 'since') sinceForm(); if (map?.isStyleLoaded()) labels() }
+    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (mode === 'moment') { mgrab(); mform() } if (mode === 'capsule') { cgrab(); capForm() } if (mode === 'since') sinceForm(); if (mode === 'mail') mailForm(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
     else if (b.id === 'chat') chat();
     else if ('mnew' in d) { mpend = []; md = { id: null, place_id: d.mnew || '', happened_on: today(), title: '', story: '', mine: '', star: false }; mform(); $('sheet').scrollTop = 0 }
@@ -821,6 +861,8 @@ document.addEventListener('click', async e => {
     else if ('stars' in d) { starOnly = !starOnly; story() }
     else if ('book' in d) book();
     else if ('since' in d) sinceForm();
+    else if ('mail' in d) mailForm();
+    else if ('mailsave' in d) { const v = $('mail-to').value.trim(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return $('mailerr').textContent = T('邮箱格式不对。', 'That email address does not look right.'); b.disabled = true; ok(await sb.from('settings').update({ ['email_' + who]: v }).eq('id', 1)); names['email_' + who] = v; shut(); toast(v ? '已保存，有新动态会发邮件给你' : '已关掉邮件提醒', v ? 'Saved. You will get an email when there is something new' : 'Email alerts turned off') }
     else if ('sincesave' in d) { const v = $('since-d').value || null; b.disabled = true; ok(await sb.from('settings').update({ since: v }).eq('id', 1)); names.since = v; shut(); draw(); toast('已保存', 'Saved') }
     else if ('otdgo' in d) { gate(''); shut(); tab = 'story'; draw(); const id = d.otdgo; if (id) setTimeout(() => document.getElementById('m-' + id)?.scrollIntoView({ block: 'center' }), 80) }
     else if (d.unpend) { pend.splice(+d.unpend, 1); chat() }
@@ -855,7 +897,8 @@ document.addEventListener('click', async e => {
     else if ('switch' in d) { who = who === 'a' ? 'b' : 'a'; keep.set('who', who); settings() }
     else if ('pw' in d) pwForm();
     else if ('note' in d) { shut(); noteShow() }
-    else if ('noteshut' in d) { gate(''); if (d.otd !== undefined || !otd()) hear() }
+    else if ('noteshut' in d) { gate(''); if (d.after === 'news') { if (!otd()) hear() } else if (d.otd !== undefined) hear(); else after() }
+    else if (d.newsgo) { gate(''); shut(); if (d.newsgo === 'chat') chat(); else { tab = 'story'; draw() } }
     else if ('names' in d) { shut(); askNames() }
     else if ('out' in d) { await sb.auth.signOut({ scope: 'local' }); location.reload() }
     else if ('retry' in d) enter();

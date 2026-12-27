@@ -4,3 +4,6 @@ verify_jwt = false
 
 [functions.ourmap-ask]
 verify_jwt = false
+
+[functions.ourmap-notify]
+verify_jwt = false

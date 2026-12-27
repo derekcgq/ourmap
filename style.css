@@ -222,3 +222,8 @@ select{font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px
 .mof .pics{border-radius:12px}.mof .pics figure{height:200px}
 .mof .pends{margin:0}
 .linkbtn{color:var(--soft);font-size:14px;text-decoration:underline;justify-self:center}
+.news ul{list-style:none;margin:10px 0 16px;padding:0;display:grid;gap:8px}
+.news li{background:var(--blush);border-radius:12px;padding:8px 12px;font-weight:600}
+.news li small{display:block;font-weight:400;color:var(--soft)}
+#tabs button{position:relative}
+.newdot{position:absolute;top:4px;right:6px;width:10px;height:10px;border-radius:50%;background:#d64545;box-shadow:0 0 0 2px #fff}
