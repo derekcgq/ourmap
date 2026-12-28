@@ -928,17 +928,59 @@ document.addEventListener('submit', async e => {
 function viewer(from) {
   const figs = [...from.closest('.pics').querySelectorAll('figure')].filter(f => f.querySelector('img')), at = figs.indexOf(from.closest('figure'));
   const v = document.createElement('div'); v.id = 'view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', T('查看照片', 'Photo viewer'));
-  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.src)}" alt="${esc(i.alt)}"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
-<button class="vx" data-vclose aria-label="关闭 Close">×</button>${figs.length > 1 ? `<button class="vnav vp" data-vgo="-1" aria-label="上一张 Previous">‹</button><button class="vnav vn" data-vgo="1" aria-label="下一张 Next">›</button><p class="vcount" aria-live="polite"></p>` : ''}`;
+  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.src)}" alt="${esc(i.alt)}" draggable="false"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
+<button class="vx" data-vclose aria-label="关闭 Close">×</button>${figs.length > 1 ? `<button class="vnav vp" data-vgo="-1" aria-label="上一张 Previous">‹</button><button class="vnav vn" data-vgo="1" aria-label="下一张 Next">›</button><p class="vcount" aria-live="polite"></p>` : ''}
+<div class="vzoom"><button data-vz="-1" aria-label="${T('缩小', 'Zoom out')}">−</button><button class="vpct" data-vz="0" aria-label="${T('恢复原样', 'Fit to screen')}">100%</button><button data-vz="1" aria-label="${T('放大', 'Zoom in')}">+</button></div>`;
   document.body.append(v); const row = v.querySelector('.vrow'), n = () => Math.round(row.scrollLeft / row.clientWidth);
-  const count = () => { const c = v.querySelector('.vcount'); if (c) c.textContent = `${n() + 1} / ${figs.length}` };
-  row.scrollLeft = at * row.clientWidth; count(); row.addEventListener('scroll', count, { passive: true });
+  const Z = new Map(), MAX = 5;                                          // per photo: scale and offset
+  const st = box => Z.get(box) || (Z.set(box, { s: 1, x: 0, y: 0 }), Z.get(box));
+  const cur_ = () => row.children[n()]?.querySelector('.vimg');
+  function paint(box, smooth) {
+    const z = st(box), img = box.querySelector('img'), mx = Math.max(0, (img.offsetWidth * z.s - box.clientWidth) / 2), my = Math.max(0, (img.offsetHeight * z.s - box.clientHeight) / 2);
+    z.x = Math.max(-mx, Math.min(mx, z.x)); z.y = Math.max(-my, Math.min(my, z.y));
+    img.style.transition = smooth ? 'transform .2s ease' : 'none'; img.style.transform = `translate(${z.x}px,${z.y}px) scale(${z.s})`;
+    box.classList.toggle('zoomed', z.s > 1.01); row.classList.toggle('locked', z.s > 1.01);
+    if (box === cur_()) v.querySelector('.vpct').textContent = Math.round(z.s * 100) + '%';
+  }
+  function zoomTo(box, s, px = 0, py = 0, smooth) {                     // px, py: point to keep still, from the photo's centre
+    const z = st(box), s2 = Math.max(1, Math.min(MAX, s)); z.x = px - (px - z.x) * (s2 / z.s); z.y = py - (py - z.y) * (s2 / z.s); z.s = s2;
+    if (s2 === 1) { z.x = 0; z.y = 0 } paint(box, smooth);
+  }
+  const rel = (box, cx, cy) => { const r = box.getBoundingClientRect(); return [cx - r.left - r.width / 2, cy - r.top - r.height / 2] };
+  const count = () => { const c = v.querySelector('.vcount'); if (c) c.textContent = `${n() + 1} / ${figs.length}`; const b = cur_(); if (b) v.querySelector('.vpct').textContent = Math.round(st(b).s * 100) + '%' };
+  row.scrollLeft = at * row.clientWidth; count();
+  row.addEventListener('scroll', () => { count(); for (const [b, z] of Z) if (b !== cur_() && z.s !== 1) zoomTo(b, 1) }, { passive: true });
+  // pinch, drag and double-tap
+  const pts = new Map(); let pinch = null, drag = null, lastTap = 0, moved = false;
+  row.addEventListener('pointerdown', e => {
+    const box = e.target.closest('.vimg'); if (!box) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { box, d: Math.hypot(a.x - b.x, a.y - b.y), s: st(box).s, x0: st(box).x, y0: st(box).y, c: rel(box, (a.x + b.x) / 2, (a.y + b.y) / 2) }; drag = null; box.setPointerCapture?.(e.pointerId) }
+    else if (st(box).s > 1.01) { drag = { box, x: e.clientX, y: e.clientY, ox: st(box).x, oy: st(box).y }; box.setPointerCapture?.(e.pointerId) }
+  });
+  row.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; const p = pts.get(e.pointerId); if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) moved = true;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()], z = st(pinch.box); z.s = pinch.s; z.x = pinch.x0; z.y = pinch.y0; zoomTo(pinch.box, pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, ...pinch.c); e.preventDefault() }
+    else if (drag) { const z = st(drag.box); z.x = drag.ox + e.clientX - drag.x; z.y = drag.oy + e.clientY - drag.y; paint(drag.box); e.preventDefault() }
+  });
+  const up = e => {
+    const had = pts.has(e.pointerId); pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null;
+    if (!had || e.type !== 'pointerup' || moved || pts.size) return;
+    const box = e.target.closest('.vimg'); if (!box) return;
+    const now = Date.now();
+    if (now - lastTap < 320) { lastTap = 0; const z = st(box); if (z.s > 1.01) zoomTo(box, 1, 0, 0, true); else zoomTo(box, 2.5, ...rel(box, e.clientX, e.clientY), true) }
+    else lastTap = now;
+  };
+  row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
+  row.addEventListener('wheel', e => { const box = e.target.closest('.vimg'); if (!box) return; e.preventDefault(); zoomTo(box, st(box).s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), ...rel(box, e.clientX, e.clientY)) }, { passive: false });
   v.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (b?.dataset.vgo) row.children[Math.max(0, Math.min(figs.length - 1, n() + +b.dataset.vgo))].scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
     else if (b?.hasAttribute('data-vclose')) shutView();
-    else if (e.target.tagName === 'IMG') { const z = e.target.closest('.vimg'); z.classList.toggle('zoom'); if (z.classList.contains('zoom')) { const k = z.scrollWidth / z.clientWidth; z.scrollLeft = (e.offsetX * k) - z.clientWidth / 2; z.scrollTop = (e.offsetY * k) - z.clientHeight / 2 } }
+    else if (b?.dataset.vz) { const box = cur_(); if (!box) return; const k = +b.dataset.vz; zoomTo(box, k === 0 ? 1 : st(box).s * (k > 0 ? 1.5 : 1 / 1.5), 0, 0, true) }
   });
+  v.addEventListener('keydown', e => { const box = cur_(); if (!box) return; if (e.key === '+' || e.key === '=') zoomTo(box, st(box).s * 1.5, 0, 0, true); else if (e.key === '-') zoomTo(box, st(box).s / 1.5, 0, 0, true); else if (e.key === '0') zoomTo(box, 1, 0, 0, true) });
   v.querySelector('.vx').focus();
 }
 const shutView = () => $('view')?.remove();
