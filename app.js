@@ -60,7 +60,7 @@ async function thumbFill() {                                           // older 
   filling2 = true; let done = 0;
   for (const f of todo) {
     try {
-      const blob = await (await fetch(urls.get(f.path).url)).blob(), t = await shrink(blob, 480), tp = f.path.replace(/\.\w+$/, '.t.jpg');
+      const blob = await (await fetch(urls.get(f.path).url)).blob(), t = await shrink(blob, 960), tp = f.path.replace(/\.\w+$/, '.t.jpg');
       ok(await sb.storage.from(C.bucket).upload(tp, t, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: true }));
       const r = ok(await sb.from('photos').update({ thumb: tp }).eq('id', f.id).select()); if (r.length) { f.thumb = tp; done++ }
     } catch (x) { console.warn(x); break }
@@ -444,7 +444,7 @@ function card() {
   const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? (p.kind === 'been' ? ['两人都去过（分开去的）', 'Both of us have been (separately)'] : ['两人都喜欢', 'Both of us like it']) : K[ks[0]];
   const az = p.about_zh || w.zh?.text, ae = p.about_en || w.en?.text, wl = (zh ? w.zh?.link || w.en?.link : w.en?.link || w.zh?.link) || '';
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
-  const figs = pics(p).map(f => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video><figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption></figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
+  const figs = pics(p).map(f => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video><figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption></figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy"><img class="bgblur" src="${esc(little(f))}" alt="" aria-hidden="true"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
   for (const f of PX(p)) figs.push(`<figure><img src="${esc(f.src)}" alt="${esc(f.alt || p.name_en)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${T('图片：', 'Photo: ')}${esc(f.by)} / Pexels</a></figcaption></figure>`);
   const cfig = f => `<figure><img src="${esc(f.src)}" alt="${esc(f.alt)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.by)} / Wikimedia Commons${f.lic ? ' · ' + esc(f.lic) : ''}</a></figcaption></figure>`, cs = CM(p);
   if (cs[0]?.good) figs.push(cfig(cs.shift()));
@@ -564,7 +564,7 @@ async function upFiles(files, own) {                                    // own: 
     let thumb = null;
     try {
       ok(await sb.storage.from(C.bucket).upload(path, b, { contentType: type, cacheControl: '31536000' }));
-      if (ext === 'jpg') try { const t = await shrink(b, 480), tp = path.replace(/\.jpg$/, '.t.jpg'); ok(await sb.storage.from(C.bucket).upload(tp, t, { contentType: 'image/jpeg', cacheControl: '31536000' })); thumb = tp } catch (x) { console.warn(x) }
+      if (ext === 'jpg') try { const t = await shrink(b, 960), tp = path.replace(/\.jpg$/, '.t.jpg'); ok(await sb.storage.from(C.bucket).upload(tp, t, { contentType: 'image/jpeg', cacheControl: '31536000' })); thumb = tp } catch (x) { console.warn(x) }
       const r = await sb.from('photos').insert({ place_id: own.place_id || null, moment_id: own.moment_id || null, path, thumb, added_by: who }).select();
       if (r.error) { await sb.storage.from(C.bucket).remove([path, thumb].filter(Boolean)); throw r.error }
       photos.unshift(r.data[0]);
@@ -725,7 +725,7 @@ const mStory = m => { if (m.story) return esc(m.story); if (!firstHere(m)) retur
 const mPics = m => photos.filter(f => urls.has(f.path) && (f.moment_id === m.id || (firstHere(m) && f.place_id === m.place_id && !f.moment_id)));
 const byDay = (a, b) => (b.happened_on || '0').localeCompare(a.happened_on || '0') || b.created_at.localeCompare(a.created_at);
 const dayLabel = m => (m.star ? '⭐ ' : '') + (m.happened_on ? esc(fmtDay(m.happened_on)) : T('日期未填', 'Date not set'));
-const media = (f, del) => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video>${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption>` : ''}</figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy">${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption>` : ''}</figure>`;
+const media = (f, del) => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video>${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption>` : ''}</figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy"><img class="bgblur" src="${esc(little(f))}" alt="" aria-hidden="true">${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption>` : ''}</figure>`;
 const memBox = (k, t) => t ? `<div class="mem mem-${k}"><b>${esc(T(`${nm(k)}的记忆`, `${nm(k)} remembers`))}</b><p>${esc(t)}</p></div>` : '';
 function momentCard(m) {
   const p = mPlace(m), ps = mPics(m), st = mStory(m), o = other();
@@ -1055,7 +1055,7 @@ document.addEventListener('submit', async e => {
 function viewer(from) {
   const figs = [...from.closest('.pics').querySelectorAll('figure')].filter(f => f.querySelector('img')), at = figs.indexOf(from.closest('figure'));
   const v = document.createElement('div'); v.id = 'view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', T('查看照片', 'Photo viewer'));
-  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.dataset.full || i.src)}" alt="${esc(i.alt)}" draggable="false"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
+  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img:not(.bgblur)'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.dataset.full || i.src)}" alt="${esc(i.alt)}" draggable="false"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
 <button class="vx" data-vclose aria-label="关闭 Close">×</button>${figs.length > 1 ? `<button class="vnav vp" data-vgo="-1" aria-label="上一张 Previous">‹</button><button class="vnav vn" data-vgo="1" aria-label="下一张 Next">›</button><p class="vcount" aria-live="polite"></p>` : ''}
 <div class="vzoom"><button data-vz="-1" aria-label="${T('缩小', 'Zoom out')}">−</button><button class="vpct" data-vz="0" aria-label="${T('恢复原样', 'Fit to screen')}">100%</button><button data-vz="1" aria-label="${T('放大', 'Zoom in')}">+</button></div>`;
   document.body.append(v); const row = v.querySelector('.vrow'), n = () => Math.round(row.scrollLeft / row.clientWidth);
@@ -1111,7 +1111,7 @@ function viewer(from) {
   v.querySelector('.vx').focus();
 }
 const shutView = () => $('view')?.remove();
-document.addEventListener('click', e => { const i = e.target.closest('#sheet .pics figure > img, #story .pics figure > img'); if (i) viewer(i) });
+document.addEventListener('click', e => { const i = e.target.closest('#sheet .pics figure > img, #story .pics figure > img'); if (i) viewer(i.closest('figure').querySelector('img:not(.bgblur)')) });
 document.addEventListener('keydown', e => { const v = $('view'); if (!v) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); shutView() } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') v.querySelector(`[data-vgo="${e.key === 'ArrowRight' ? 1 : -1}"]`)?.click() }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f-q') { e.preventDefault(); search() } if (e.key === 'Escape' && mode && $('pick').hidden) shut() });
 document.addEventListener('change', e => { if (e.target.id === 'mo-file' && e.target.files.length) mupload([...e.target.files]); if (e.target.id === 'm-file' && e.target.files.length) { pend = [...pend, ...e.target.files].slice(0, 10); chat(); $('m-text')?.focus() } if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]); if (/^(b-)?kind$/.test(e.target.name)) e.target.closest('form').querySelector('.when').hidden = e.target.value !== 'together'; if (e.target.dataset.brow) { const y = $('sheet').scrollTop; bulk.rows[+e.target.dataset.brow].on = e.target.checked; bulkForm(); $('sheet').scrollTop = y } });

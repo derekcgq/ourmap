@@ -107,8 +107,8 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;g
 #view{position:fixed;inset:0;z-index:40;background:#0b0f12}
 .vrow{display:flex;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 #view figure{flex:0 0 100%;height:100%;margin:0;scroll-snap-align:start;display:flex;flex-direction:column;min-width:0}
-.vimg{flex:1;min-height:0;overflow:hidden;display:grid;place-items:center;touch-action:pan-x;user-select:none;-webkit-user-select:none}
-.vimg img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;display:block;transform-origin:center;will-change:transform;-webkit-user-drag:none}
+.vimg{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:pan-x;user-select:none;-webkit-user-select:none}
+.vimg img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;cursor:zoom-in;display:block;transform-origin:center;will-change:transform;-webkit-user-drag:none}
 .vimg.zoomed{touch-action:none}.vimg.zoomed img{cursor:grab}.vrow.locked{overflow-x:hidden}
 #view figure a{color:#cfd8dc;font-size:13px;text-align:center;padding:8px 16px calc(14px + env(safe-area-inset-bottom));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vx,.vnav{position:absolute;width:48px;height:48px;border-radius:50%;background:#ffffffe6;color:#1d2b33;font-size:28px;line-height:1;display:grid;place-items:center}
@@ -234,3 +234,10 @@ select{font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px
 .actlog { list-style: none; padding: 0; margin: 12px 0 }
 .actlog li { padding: 8px 0; border-bottom: 1px solid rgba(127,127,127,.2) }
 .actlog small { display: block; opacity: .7 }
+
+.pics figure{background:#1d2b33;overflow:hidden}
+.pics figure>img:not(.bgblur){position:relative;z-index:1;object-fit:contain}
+.pics figure>.bgblur{position:absolute;inset:-24px;width:calc(100% + 48px);height:calc(100% + 48px);object-fit:cover;filter:blur(18px) brightness(.75);z-index:0;pointer-events:none}
+.pics figure figcaption{z-index:2}
+#sheet .in>.pics figure,#sheet>.pics figure,.mo .pics figure{height:300px}
+.pics figure:not(:has(.bgblur))>img{object-fit:cover}
