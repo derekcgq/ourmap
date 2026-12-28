@@ -14,6 +14,9 @@ A private, bilingual (Chinese and English) map of places to go together. A stati
 - Keepsake: the whole story as a printable page, saved as PDF from the print menu
 - What's new: a card after opening the map listing what the other person added, a short note while it is open, and a dot on the Story tab
 - Email alerts (optional): a short summary every 15 minutes, set per person in settings. Sent through a Gmail account made just for the map: turn on 2-Step Verification, create an app password, then in the Supabase SQL editor run `update ourmap_private.mail set from_email = '<that Gmail>', api_key = '<its app password>';`. Never put the password in this repo.
+- Works as a phone app: add it to the Home Screen (manifest.webmanifest, icons/, sw.js). Phone notifications (Web Push) for the other person's changes, turned on per phone in settings; on iPhone they need the Home Screen app and iOS 16.4 or later
+- Photos get a small preview copy for faster loading; older photos get theirs gradually
+- Backup: settings, then Download a backup, saves a .zip with every photo and video, data.json, and a readable text of the whole story
 - Messages to each other (💬 at the top) as a conversation: photos, videos, tappable links with YouTube previews, unread count and "read" marks
 - One-time welcome message for one person, with an optional YouTube video
 - Settings: names, who is using this phone, change passcode, lock
@@ -25,7 +28,7 @@ A private, bilingual (Chinese and English) map of places to go together. A stati
 - `config.js`: project address, public key and login name (public by design; the database rules allow nothing until signed in)
 - `vendor/`: MapLibre GL and supabase-js, bundled so the page needs no CDN
 - `supabase/migrations/`: the database setup, in order
-- `supabase/functions/`: two optional services (`ourmap-photos` for Pexels, `ourmap-ask` for in-page AI). Both stay idle unless a key is added, only answer signed-in members, and have daily limits.
+- `supabase/functions/`: `ourmap-notify` (email summaries), `ourmap-push` (phone notifications), and two optional services (`ourmap-photos` for Pexels, `ourmap-ask` for in-page AI). Both stay idle unless a key is added, only answer signed-in members, and have daily limits.
 
 ## Privacy
 

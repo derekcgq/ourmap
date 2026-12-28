@@ -47,16 +47,30 @@ async function load() {
   return before !== JSON.stringify([names, places, photos, msgs, moments, caps, acts]);
 }
 async function sign() {                                                  // private photos need short-lived links
-  const now = Date.now(), need = [...photos, ...msgs.filter(m => m.path)].filter(f => !(urls.get(f.path)?.till > now + 6e5)).map(f => f.path);
+  const now = Date.now(), need = [...photos.flatMap(f => f.thumb ? [f.path, f.thumb] : [f.path]), ...msgs.filter(m => m.path).map(m => m.path)].filter(p => !(urls.get(p)?.till > now + 6e5));
   if (!need.length) return;
   const r = await sb.storage.from(C.bucket).createSignedUrls(need, 86400);
   for (const u of r.data || []) if (u.signedUrl) urls.set(u.path, { url: u.signedUrl, till: now + 864e5 });
 }
 const pics = p => photos.filter(f => f.place_id === p.id && urls.has(f.path));
 const isVid = f => /\.(mp4|mov|webm)$/i.test(f.path);
+let filling2 = false;
+async function thumbFill() {                                           // older photos get a small preview, a few at a time
+  if (filling2 || busy || document.hidden) return; const todo = photos.filter(f => !f.thumb && !isVid(f) && urls.has(f.path)).slice(0, 4); if (!todo.length) return;
+  filling2 = true; let done = 0;
+  for (const f of todo) {
+    try {
+      const blob = await (await fetch(urls.get(f.path).url)).blob(), t = await shrink(blob, 480), tp = f.path.replace(/\.\w+$/, '.t.jpg');
+      ok(await sb.storage.from(C.bucket).upload(tp, t, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: true }));
+      const r = ok(await sb.from('photos').update({ thumb: tp }).eq('id', f.id).select()); if (r.length) { f.thumb = tp; done++ }
+    } catch (x) { console.warn(x); break }
+  }
+  filling2 = false; if (done) { await sign().catch(console.warn); setTimeout(thumbFill, 3000) }
+}
+const big = f => urls.get(f.path)?.url || '', little = f => (f.thumb && urls.get(f.thumb)?.url) || big(f);   // full photo, and its small preview
 async function refresh() {
   if (!ready || busy || document.hidden) return;
-  try { if (await load()) { draw(); if (mode === 'chat') chat(); else hear(); live() } } catch (e) { console.warn(e) }
+  try { if (await load()) { draw(); if (mode === 'chat') chat(); else hear(); live() } thumbFill() } catch (e) { console.warn(e) }
 }
 async function patch(p, v) { const r = ok(await sb.from('places').update(v).eq('id', p.id).select()); if (!r.length) throw Error('not saved'); Object.assign(p, r[0]); if ('visited_on' in v) await load().catch(console.warn); draw() }
 
@@ -258,7 +272,7 @@ function find(q) {                                                        // wor
     for (const x of g[5].split(';')) { const o = item(x, true), t = ta.some(t => t[1].test(o.name_zh + ' ' + o.name_en)); if (hit(o)) add(o, eat, 100); else if (area.length ? inA && (t || (!ta.length && (!th.length || eatWord))) : t || (close && eatWord && !ta.length)) add(o, eat, t ? 5 : 1) }
   }
   const top = (a, cap) => { const n = {}, seen = new Set(); return a.sort((x, y) => y.sc - x.sc).filter(o => !seen.has(o.name_zh) && seen.add(o.name_zh) && (n[o.g] = (n[o.g] || 0) + 1) <= (area.length ? 9 : 2)).slice(0, cap) };
-  return { mine: places.filter(p => core.length > 1 && [p.name_zh, p.name_en, p.why_zh, p.why_en, p.todo_zh, p.todo_en].some(n => n && (n.toLowerCase().includes(core) || (n.length > 1 && l.includes(n.toLowerCase()))))).slice(0, 8), see: top(see, 10), eat: top(eat, 10) };
+  return { mem: moments.filter(m => core.length > 1 && [m.title, m.story, m.mem_a, m.mem_b, firstHere(m) ? mPlace(m)?.why_zh : '', firstHere(m) ? mPlace(m)?.why_en : ''].some(t => t && t.toLowerCase().includes(core))).sort(byDay).slice(0, 8), mine: places.filter(p => core.length > 1 && [p.name_zh, p.name_en, p.why_zh, p.why_en, p.todo_zh, p.todo_en].some(n => n && (n.toLowerCase().includes(core) || (n.length > 1 && l.includes(n.toLowerCase()))))).slice(0, 8), see: top(see, 10), eat: top(eat, 10) };
 }
 function askText(q) {                                                     // place names only: no names of people, notes or photos
   const by = k => places.filter(p => keys(p).includes(k)).map(p => T(p.name_zh || p.name_en, p.name_en || p.name_zh)).join(T('、', ', ')), L = [
@@ -270,13 +284,14 @@ async function copy(t) { try { await navigator.clipboard.writeText(t); return tr
 function askDraw() {
   mode = 'ask'; const a = asking, y = $('sheet').scrollTop, rows = [...$('sheet').querySelectorAll('[data-row]')].map(e => [e.dataset.row, e.scrollLeft]), typed = $('aq')?.value;
   const tries = [['周末近一点的海边', 'A beach close by for the weekend'], ['想吃辣的', 'Something spicy'], ['云南有什么好玩好吃的？', 'What to see and eat in Yunnan'], ['马六甲吃什么？', 'What to eat in Malacca']];
-  const row = (k, l, at, food) => `<div class="row2" data-row="${k}" tabindex="0">${l.map((o, i) => idea(o, i, food, at)).join('')}</div>`, none = a.see && !a.mine.length && !a.see.length && !a.eat.length;
+  const row = (k, l, at, food) => `<div class="row2" data-row="${k}" tabindex="0">${l.map((o, i) => idea(o, i, food, at)).join('')}</div>`, none = a.see && !a.mine.length && !a.mem?.length && !a.see.length && !a.eat.length;
   $('sheet').innerHTML = `${X}<div class="in"><h2>${two('找地方', 'Find a place')}</h2><br><form id="af" class="row"><input id="aq" type="search" enterkeyhint="search" maxlength="300" aria-label="${T('搜索或提问', 'Search or ask')}" placeholder="${T('搜索，或者问一问', 'Search or ask a question')}" value="${esc(typed ?? a.q)}"><button class="btn go">${T('查找', 'Find')}</button></form>
 ${a.see ? '' : `<div class="tries">${tries.map(t => `<button data-try="${esc(T(...t))}">${esc(T(...t))}</button>`).join('')}</div>`}
 ${a.see && !C.ai ? `<section class="near"><h3>问 AI · Ask AI</h3><p class="src">${T('用你自己的 Claude 回答，不另外收费。问题和地图上的地名会自动填好。', 'Uses your own Claude, at no extra cost. Your question and the place names on our map are filled in for you.')}</p>
 <div class="acts" style="margin-top:10px"><a class="btn go wide" data-claude href="https://claude.ai/new?q=${encodeURIComponent(askText(a.q))}" target="_blank" rel="noopener">问 Claude<small>Ask Claude</small></a><button class="btn" data-copyask>复制问题<small>Copy for another AI</small></button><button class="btn" data-bulk>粘贴清单<small>Paste its list here</small></button></div></section>` : ''}
 ${a.busy ? `<p class="src" role="status"><br>${T('正在想推荐…', 'Working on suggestions…')}</p>` : ''}${a.note ? `<p class="src" role="status"><br>${esc(a.note)}</p>` : ''}
 ${a.ai ? `<section class="near"><h3>推荐 · Suggestions</h3><p>${two(a.ai.reply_zh, a.ai.reply_en)}</p>${a.ai.places.length ? row('ai', a.ai.places, 'data-aiwant') : ''}<p class="src">${T('由 AI 推荐，可能有错，去之前请先确认。', 'Suggested by AI and can be wrong. Check before you go.')}</p></section>` : ''}
+${a.mem?.length ? `<section class="near"><h3>我们的回忆 · Our memories</h3>${a.mem.map(m => `<button class="here" data-otdgo="${m.id}"><b>${dayLabel(m)} · ${esc(mTitle(m))}</b><span>${esc((m.story || m['mem_' + who] || m.mem_a || m.mem_b || '').slice(0, 80))}</span></button>`).join('')}</section>` : ''}
 ${a.mine?.length ? `<section class="near"><h3>我们的地图 · On our map</h3><div class="tries">${a.mine.map(p => `<button data-open="${p.id}" style="--c:${col(p)}"><i class="dot"></i> ${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</button>`).join('')}</div></section>` : ''}
 ${a.see?.length ? `<section class="near"><h3>景点 · Places to see</h3>${row('asee', a.see, 'data-awant')}</section>` : ''}${a.eat.length ? `<section class="near"><h3>美食 · Food</h3>${row('aeat', a.eat, '', true)}</section>` : ''}
 ${none && !a.busy && !a.ai ? `<p class="src"><br>${T('没找到。试试城市名、食物，或者“海边”“古镇”这样的词。', 'Nothing found. Try a city, a food, or words like "beach" or "old town".')}</p>` : ''}</div>`;
@@ -402,7 +417,7 @@ function jumpTo(k) {
 }
 
 /* ---------- drawing ---------- */
-const thumb = p => { const f = pics(p).find(x => !isVid(x)), u = f ? urls.get(f.path).url : PX(p)[0]?.small || small(wimg(p)); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
+const thumb = p => { const f = pics(p).find(x => !isVid(x)), u = f ? little(f) : PX(p)[0]?.small || small(wimg(p)); return u ? `<img class="th" src="${esc(u)}" alt="" loading="lazy">` : `<span class="th ph" style="--c:${col(p)}">${pin(p)}</span>` };
 const list = () => {
   const v = places.filter(shown);
   $('list').innerHTML = v.length ? v.map(p => `<button data-open="${p.id}" style="--c:${col(p)}">${thumb(p)}<span><b>${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}</b><small>${esc(T(p.name_en, p.name_zh))}</small><small>${esc(nm(p.added_by))}</small></span>${p.visited_on ? '<b style="color:var(--rose)">✓</b>' : '<i class="dot"></i>'}</button>`).join('')
@@ -429,7 +444,7 @@ function card() {
   const w = wk(p), K = KIND(), ks = keys(p), c = ks.length > 1 ? (p.kind === 'been' ? ['两人都去过（分开去的）', 'Both of us have been (separately)'] : ['两人都喜欢', 'Both of us like it']) : K[ks[0]];
   const az = p.about_zh || w.zh?.text, ae = p.about_en || w.en?.text, wl = (zh ? w.zh?.link || w.en?.link : w.en?.link || w.zh?.link) || '';
   const usesWiki = (!p.about_zh && w.zh?.text) || (!p.about_en && w.en?.text), gi = wimg(p), link = wl.startsWith('https://') ? wl : 'https://www.wikipedia.org/';
-  const figs = pics(p).map(f => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video><figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption></figure>` : `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
+  const figs = pics(p).map(f => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video><figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption></figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy"><figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption></figure>`);
   for (const f of PX(p)) figs.push(`<figure><img src="${esc(f.src)}" alt="${esc(f.alt || p.name_en)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${T('图片：', 'Photo: ')}${esc(f.by)} / Pexels</a></figcaption></figure>`);
   const cfig = f => `<figure><img src="${esc(f.src)}" alt="${esc(f.alt)}" loading="lazy"><figcaption><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.by)} / Wikimedia Commons${f.lic ? ' · ' + esc(f.lic) : ''}</a></figcaption></figure>`, cs = CM(p);
   if (cs[0]?.good) figs.push(cfig(cs.shift()));
@@ -530,9 +545,9 @@ function picking(on) {
 }
 
 /* ---------- photos ---------- */
-async function shrink(file) {                                            // resize, and drop hidden data such as GPS
+async function shrink(file, max = 1600) {                                            // resize, and drop hidden data such as GPS
   let im; try { im = await createImageBitmap(file, { imageOrientation: 'from-image' }) } catch { im = new Image(); const u = URL.createObjectURL(file); im.src = u; try { await im.decode() } finally { URL.revokeObjectURL(u) } }
-  const w = im.width, h = im.height, k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement('canvas');
+  const w = im.width, h = im.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas');
   c.width = Math.round(w * k); c.height = Math.round(h * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
   return new Promise((y, n) => c.toBlob(b => b ? y(b) : n(Error('encode')), 'image/jpeg', .82));
 }
@@ -546,10 +561,12 @@ async function upFiles(files, own) {                                    // own: 
       if (!ext) { unread++; continue } if (f.size > 50 * 1024 * 1024) { big++; continue } b = f;
     } else { try { b = await shrink(f) } catch { unread++; continue } }
     const path = `${own.place_id || 'm-' + own.moment_id}/${crypto.randomUUID()}.${ext}`;
+    let thumb = null;
     try {
       ok(await sb.storage.from(C.bucket).upload(path, b, { contentType: type, cacheControl: '31536000' }));
-      const r = await sb.from('photos').insert({ place_id: own.place_id || null, moment_id: own.moment_id || null, path, added_by: who }).select();
-      if (r.error) { await sb.storage.from(C.bucket).remove([path]); throw r.error }
+      if (ext === 'jpg') try { const t = await shrink(b, 480), tp = path.replace(/\.jpg$/, '.t.jpg'); ok(await sb.storage.from(C.bucket).upload(tp, t, { contentType: 'image/jpeg', cacheControl: '31536000' })); thumb = tp } catch (x) { console.warn(x) }
+      const r = await sb.from('photos').insert({ place_id: own.place_id || null, moment_id: own.moment_id || null, path, thumb, added_by: who }).select();
+      if (r.error) { await sb.storage.from(C.bucket).remove([path, thumb].filter(Boolean)); throw r.error }
       photos.unshift(r.data[0]);
     } catch (e) { console.error(e); bad++ }
   }
@@ -603,6 +620,8 @@ function whatsNew() {                                                  // once a
 <button type="button" class="btn go" data-newsgo="${onlyMsg ? 'chat' : 'story'}">去看看<small>Show me</small></button><button type="button" class="btn" data-noteshut data-after="news">${T('好的', 'OK')}</button></form>`);
   return true;
 }
+function fromLink() { const h = location.hash; if (!h) return; history.replaceState(null, '', location.pathname); if (h === '#chat') { gate(''); chat() } else if (h === '#story') { gate(''); shut(); tab = 'story'; draw() } }
+addEventListener('hashchange', () => { if (ready && names && (who === 'a' || who === 'b')) fromLink() });
 const after = () => { if (!whatsNew() && !otd()) hear() };
 function live() {                                                     // while the map is open: a short note for each new change
   const top = acts[0]?.id ?? 0; if (liveTop === null) { liveTop = top; return }
@@ -701,11 +720,12 @@ const mPlace = m => places.find(p => p.id === m.place_id);
 const pName = p => T(p.name_zh || p.name_en, p.name_en || p.name_zh);
 const mTitle = m => m.title || (mPlace(m) ? pName(mPlace(m)) : T('一个瞬间', 'A moment'));
 const firstHere = m => !!m.place_id && moments.filter(x => x.place_id === m.place_id).sort((a, b) => (a.happened_on || '9').localeCompare(b.happened_on || '9') || a.created_at.localeCompare(b.created_at))[0]?.id === m.id;
-const mStory = m => m.story ? esc(m.story) : firstHere(m) ? two(mPlace(m)?.why_zh, mPlace(m)?.why_en) : '';
+const same_ = (a, b) => !!a && !!b && a.replace(/\s+/g, '') === b.replace(/\s+/g, '');
+const mStory = m => { if (m.story) return esc(m.story); if (!firstHere(m)) return ''; const p = mPlace(m); if ([m.mem_a, m.mem_b].some(t => same_(t, p?.why_zh) || same_(t, p?.why_en))) return ''; return two(p?.why_zh, p?.why_en) };
 const mPics = m => photos.filter(f => urls.has(f.path) && (f.moment_id === m.id || (firstHere(m) && f.place_id === m.place_id && !f.moment_id)));
 const byDay = (a, b) => (b.happened_on || '0').localeCompare(a.happened_on || '0') || b.created_at.localeCompare(a.created_at);
 const dayLabel = m => (m.star ? '⭐ ' : '') + (m.happened_on ? esc(fmtDay(m.happened_on)) : T('日期未填', 'Date not set'));
-const media = (f, del) => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video>${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption>` : ''}</figure>` : `<figure><img src="${esc(urls.get(f.path).url)}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy">${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption>` : ''}</figure>`;
+const media = (f, del) => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video>${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption>` : ''}</figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy">${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption>` : ''}</figure>`;
 const memBox = (k, t) => t ? `<div class="mem mem-${k}"><b>${esc(T(`${nm(k)}的记忆`, `${nm(k)} remembers`))}</b><p>${esc(t)}</p></div>` : '';
 function momentCard(m) {
   const p = mPlace(m), ps = mPics(m), st = mStory(m), o = other();
@@ -819,7 +839,7 @@ function otd() {                                                       // "on th
   const h = hits[0], ago = h && (h.months % 12 === 0 ? T(`${h.months / 12} 年前的今天`, `${h.months / 12} year${h.months > 12 ? 's' : ''} ago today`) : T(`${h.months} 个月前的今天`, `${h.months} month${h.months > 1 ? 's' : ''} ago today`));
   const pic = h && mPics(h.m).find(f => !isVid(f)), text = h && (h.m.story || h.m['mem_' + who] || h.m.mem_a || h.m.mem_b || (firstHere(h.m) ? T(mPlace(h.m)?.why_zh || mPlace(h.m)?.why_en, mPlace(h.m)?.why_en || mPlace(h.m)?.why_zh) : ''));
   gate(`<form class="note" onsubmit="return false">${letters.length ? `<h2>✉️ ${T('今天有一封时光信打开了', 'A time capsule letter opened today')}</h2><p>${esc(T(`是${nm(letters[0].from_who)}写给你的，在“故事”里。`, `It's from ${nm(letters[0].from_who)}, in Story.`))}</p>` : ''}
-${h ? `<h2>${h.months % 12 === 0 ? esc(T('那年今天', 'On this day')) + ' · ' : ''}${esc(ago)}</h2>${pic ? `<img class="otd-pic" src="${esc(urls.get(pic.path).url)}" alt="">` : ''}<p><b>${esc(mTitle(h.m))}</b><br>${esc(fmtDay(h.m.happened_on))}${text ? '<br>' + esc(text.slice(0, 140)) : ''}</p>` : ''}
+${h ? `<h2>${h.months % 12 === 0 ? esc(T('那年今天', 'On this day')) + ' · ' : ''}${esc(ago)}</h2>${pic ? `<img class="otd-pic" src="${esc(little(pic))}" alt="">` : ''}<p><b>${esc(mTitle(h.m))}</b><br>${esc(fmtDay(h.m.happened_on))}${text ? '<br>' + esc(text.slice(0, 140)) : ''}</p>` : ''}
 <button type="button" class="btn go" data-otdgo="${h ? h.m.id : ''}">去看看<small>Open our story</small></button><button type="button" class="btn" data-noteshut data-otd>${T('好的', 'OK')}</button></form>`);
   return true;
 }
@@ -835,7 +855,96 @@ ${list.map(m => { const ps = mPics(m).filter(f => !isVid(f)).slice(0, 2), st = m
   v.querySelector('[data-bclose]').focus();
 }
 
-function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button><button class="btn wide" data-since>在一起的日子：${names?.since ? esc(fmtDay(names.since)) : T('还没设', 'not set')}<small>The day we got together</small></button><button class="btn wide" data-mail>📧 邮件提醒：${names?.['email_' + who] ? esc(names['email_' + who]) : T('关', 'off')}<small>Email me when ${esc(nm(other()))} adds something</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn wide" data-actlog>🕘 动态记录<small>Activity log, both of us can see it</small></button><button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; openSheet() }
+/* ---------- backup: everything in one .zip ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0 } return t })();
+const crc32 = d => { let c = 0xffffffff; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 };
+function zip(files) {                                                  // stored (no compression): photos are compressed already
+  const enc = new TextEncoder(), parts = [], dir = []; let off = 0;
+  const now = new Date(), dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)), dd_ = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate());
+  for (const f of files) {
+    const name = enc.encode(f.name), data = f.data, c = crc32(data), h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dt, true); h.setUint16(12, dd_, true);
+    h.setUint32(14, c, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(h, name, data);
+    const e = new DataView(new ArrayBuffer(46)); e.setUint32(0, 0x02014b50, true); e.setUint16(4, 20, true); e.setUint16(6, 20, true); e.setUint16(8, 0x0800, true); e.setUint16(10, 0, true); e.setUint16(12, dt, true); e.setUint16(14, dd_, true);
+    e.setUint32(16, c, true); e.setUint32(20, data.length, true); e.setUint32(24, data.length, true); e.setUint16(28, name.length, true); e.setUint32(42, off, true);
+    dir.push(e, name); off += 30 + name.length + data.length;
+  }
+  const size = dir.reduce((n, x) => n + (x.byteLength ?? x.length), 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...dir, end], { type: 'application/zip' });
+}
+async function backup(b) {
+  busy = true; b.disabled = true; const enc = new TextEncoder(), files = [], clean = s => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || 'x';
+  try {
+    await sign();
+    const owner = f => { const m = moments.find(x => x.id === f.moment_id), p = places.find(x => x.id === (f.place_id || m?.place_id)); return clean(m?.title || p?.name_zh || p?.name_en || 'photo') };
+    const media = [...photos.map(f => ({ path: f.path, name: `photos/${owner(f)}_${f.created_at.slice(0, 10)}_${f.id.slice(0, 6)}.${f.path.split('.').pop()}` })), ...msgs.filter(m => m.path).map(m => ({ path: m.path, name: `messages/${m.created_at.slice(0, 10)}_${m.id.slice(0, 6)}.${m.path.split('.').pop()}` }))];
+    let i = 0;
+    for (const x of media) {
+      toast(`正在打包 ${++i} / ${media.length}…`, `Packing ${i} of ${media.length}…`);
+      const u = urls.get(x.path)?.url; if (!u) continue;
+      try { files.push({ name: x.name, data: new Uint8Array(await (await fetch(u)).arrayBuffer()) }) } catch (e) { console.warn(e) }
+    }
+    const day = m => m.happened_on || '日期未填 Date not set', lines = [`我们的故事 · Our story`, `${nm('a')} & ${nm('b')}`, `备份于 Backed up ${new Date().toLocaleString()}`, ''];
+    for (const m of moments.slice().sort((a, b) => (a.happened_on || '9').localeCompare(b.happened_on || '9'))) {
+      const p = mPlace(m); lines.push(`== ${day(m)}${m.star ? ' ⭐' : ''} · ${m.title || p?.name_zh || p?.name_en || ''}`);
+      if (p) lines.push(`地点 Place: ${[p.name_zh, p.name_en].filter(Boolean).join(' / ')}`);
+      if (m.story) lines.push(m.story); else if (firstHere(m) && (p?.why_zh || p?.why_en)) lines.push([p.why_zh, p.why_en].filter(Boolean).join('\n'));
+      if (m.mem_a) lines.push(`[${nm('a')}] ${m.mem_a}`); if (m.mem_b) lines.push(`[${nm('b')}] ${m.mem_b}`); lines.push('');
+    }
+    lines.push('== 留言 Messages'); for (const m of msgs) lines.push(`${m.created_at.slice(0, 16).replace('T', ' ')} ${nm(m.from_who)}: ${m.body}${m.path ? ' [media]' : ''}`);
+    lines.push('', '== 时光信 Letters'); for (const c of caps) lines.push(`${nm(c.from_who)} → ${c.open_on}: ${c.is_open ? c.body : '🔒 (sealed until then)'}`);
+    const { email_a, email_b, ...settings } = names || {};
+    const data = { exported_at: new Date().toISOString(), settings, places, moments, photos, messages: msgs, letters: caps.map(c => c.is_open ? c : { ...c, body: '' }) };
+    files.unshift({ name: '我们的故事 Our story.txt', data: enc.encode(lines.join('\n')) }, { name: 'data.json', data: enc.encode(JSON.stringify(data, null, 1)) });
+    const blob = zip(files), fname = `ourmap-backup-${today()}.zip`, file = new File([blob], fname, { type: 'application/zip' });
+    if (navigator.canShare?.({ files: [file] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) await navigator.share({ files: [file], title: fname }).catch(() => {});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 4000) }
+    keep.set('backup', today()); toast(`备份好了：${(blob.size / 1048576).toFixed(1)} MB`, `Backup ready: ${(blob.size / 1048576).toFixed(1)} MB`);
+  } catch (e) { oops(e) }
+  busy = false; b.disabled = false;
+}
+
+/* ---------- phone app: home screen and notifications ---------- */
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const iOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e });
+const swReady = () => 'serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready) : Promise.reject(Error('no sw'));
+swReady().catch(() => {});
+async function pushState() { try { if (!('PushManager' in window)) return 'none'; const r = await navigator.serviceWorker?.getRegistration(); const s = await r?.pushManager.getSubscription(); return s ? 'on' : Notification.permission === 'denied' ? 'blocked' : 'off' } catch { return 'none' } }
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)) };
+async function appForm() {
+  mode = 'app'; cur = null; const st_ = await pushState(); if (mode !== 'app') return;
+  const how = iOS() ? T('在 Safari 里点底部的“分享”按钮 ⬆️，再点“添加到主屏幕”。以后从主屏幕的图标打开。', 'In Safari, tap the Share button ⬆️ at the bottom, then "Add to Home Screen". Open the map from that icon from now on.')
+    : T('在 Chrome 里点右上角 ⋮，再点“添加到主屏幕”或“安装应用”。', 'In Chrome, tap ⋮ at the top right, then "Add to Home screen" or "Install app".');
+  const push = st_ === 'on' ? `<p>✅ ${T('这台手机已经开了通知。', 'Notifications are on for this phone.')}</p><button class="btn" data-pushoff>关掉通知<small>Turn off</small></button><button class="btn" data-pushtest>发一条测试通知<small>Send a test notification</small></button>`
+    : st_ === 'blocked' ? `<p class="bad">${T('通知被手机拦住了。请到手机的设置里，为这个地图打开通知，再回来点一次。', 'Notifications are blocked. Allow them for this map in your phone settings, then come back.')}</p>`
+    : st_ === 'none' || (iOS() && !standalone()) ? `<p class="src">${T('iPhone 要先把地图加到主屏幕，从主屏幕打开以后才能开通知（需要 iOS 16.4 或更新）。', 'On iPhone, add the map to your Home Screen first and open it from there to turn on notifications (iOS 16.4 or later).')}</p>`
+    : `<button class="btn go" data-pushon>开启手机通知<small>Turn on notifications for this phone</small></button>`;
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${two('手机上的地图', 'The map on your phone')}</h2><br>
+<h3>📲 ${T('放到主屏幕', 'Add to your Home Screen')}</h3>${standalone() ? `<p>✅ ${T('已经是从主屏幕打开的了。', 'You are already using it from the Home Screen.')}</p>` : installEv ? `<button class="btn go" data-install>放到主屏幕<small>Install</small></button>` : `<p>${how}</p>`}
+<h3>🔔 ${T('手机通知', 'Phone notifications')}</h3><p class="src">${esc(T(`${nm(other())}加了东西时，手机马上收到提醒，地图关着也会。`, `When ${nm(other())} adds something, this phone is told straight away, even with the map closed.`))}</p><div class="acts">${push}</div></div>`;
+  openSheet();
+}
+async function pushOn(b) {
+  b.disabled = true;
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') return appForm();
+    const key = ok(await sb.rpc('ourmap_push_key')); if (!key) throw Error('no key');
+    const reg = await swReady(), sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) }), j = sub.toJSON();
+    ok(await sb.from('push_subs').upsert({ who, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' }));
+    toast('通知开好了', 'Notifications are on'); appForm();
+  } catch (e) { b.disabled = false; oops(e) }
+}
+async function pushOff(b) {
+  b.disabled = true;
+  try { const r = await navigator.serviceWorker.getRegistration(), s = await r?.pushManager.getSubscription(); if (s) { await sb.from('push_subs').delete().eq('endpoint', s.endpoint); await s.unsubscribe() } toast('通知关了', 'Notifications are off'); appForm() }
+  catch (e) { b.disabled = false; oops(e) }
+}
+async function pushTest() { const r = await navigator.serviceWorker.getRegistration(); r?.showNotification(T('一起去的地图', 'Places to go together'), { body: T('通知正常 ✓', 'Notifications work ✓'), icon: 'icons/icon-192.png', tag: 'ourmap-test' }) }
+
+function settings() { cur = null; mode = 'settings'; $('sheet').innerHTML = `${X}<div class="in"><h2>${two('设置', 'Settings')}</h2><div class="acts"><button class="btn wide" data-switch>现在是：${esc(nm(who))}<small>You are ${esc(nm(who))}. Tap to switch</small></button><button class="btn" data-names>改名字<small>Change names</small></button><button class="btn wide" data-pw>改密码<small>Change passcode</small></button><button class="btn wide" data-since>在一起的日子：${names?.since ? esc(fmtDay(names.since)) : T('还没设', 'not set')}<small>The day we got together</small></button><button class="btn wide" data-app>📲 手机上的地图：主屏幕和通知<small>Home Screen and phone notifications</small></button><button class="btn wide" data-backup>💾 下载备份${keep.get('backup') ? T('（上次 ' + keep.get('backup') + '）', ' (last ' + keep.get('backup') + ')') : ''}<small>Save all memories and photos to this phone</small></button><button class="btn wide" data-mail>📧 邮件提醒：${names?.['email_' + who] ? esc(names['email_' + who]) : T('关', 'off')}<small>Email me when ${esc(nm(other()))} adds something</small></button>${names?.note_id ? (names.note_for === who ? '<button class="btn wide" data-note>再看一次留言<small>See the message again</small></button>' : '<button class="btn wide" data-note>预览给对方的留言<small>Preview the message you sent</small></button>') : ''}<button class="btn wide" data-actlog>🕘 动态记录<small>Activity log, both of us can see it</small></button><button class="btn" data-out>退出<small>Lock this phone</small></button></div></div>`; openSheet() }
 const when = t => new Date(t).toLocaleString(zh ? 'zh-CN' : 'en-SG', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 function actLog() {
   mode = 'actlog'; cur = null; const list = acts.slice(0, 80);
@@ -848,7 +957,7 @@ async function enter() {
 }
 const opened = new Set();
 function logOpen() { if (opened.has(who)) return; opened.add(who); sb.rpc('ourmap_log_open', { w: who }).then(r => r.error && console.warn(r.error)) }
-function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); logOpen(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow(); else after(); if (!keep.get('story-' + who)) storySeen(); live() }
+function next() { if (!names?.name_a || !names?.name_b) return askNames(); if (who !== 'a' && who !== 'b') return askWho(); logOpen(); gate(''); draw(); if (names.note_id && names.note_for === who && keep.get('note') !== String(names.note_id)) noteShow(); else after(); if (!keep.get('story-' + who)) storySeen(); live(); setTimeout(thumbFill, 4000); fromLink() }
 
 /* ---------- events ---------- */
 const sure = (b, a, e) => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = T(a, e); setTimeout(() => { if (b.isConnected && mode === 'card') card() }, 4000); return false };
@@ -856,14 +965,14 @@ document.addEventListener('click', async e => {
   if (e.target.closest('[data-claude]')) copy(askText(asking.q));         // spare copy, in case the link opens blank
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, p = places.find(q => q.id === cur);
   try {
-    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (mode === 'moment') { mgrab(); mform() } if (mode === 'capsule') { cgrab(); capForm() } if (mode === 'since') sinceForm(); if (mode === 'mail') mailForm(); if (mode === 'actlog') actLog(); if (map?.isStyleLoaded()) labels() }
+    if (b.id === 'lang') { if (mode === 'form') grab(); if (mode === 'bulk') bulkGrab(); zh = !zh; keep.set('lang', zh ? 'zh' : 'en'); draw(); if (mode === 'form' && $('pick').hidden) form(); if (mode === 'settings') settings(); if (mode === 'bulk') bulkForm(); if (mode === 'ask') askDraw(); if (mode === 'chat') chat(); if (mode === 'moment') { mgrab(); mform() } if (mode === 'capsule') { cgrab(); capForm() } if (mode === 'since') sinceForm(); if (mode === 'mail') mailForm(); if (mode === 'app') appForm(); if (mode === 'actlog') actLog(); if (map?.isStyleLoaded()) labels() }
     else if (b.id === 'gear') settings();
     else if (b.id === 'chat') chat();
     else if ('mnew' in d) { mpend = []; md = { id: null, place_id: d.mnew || '', happened_on: today(), title: '', story: '', mine: '', star: false }; mform(); $('sheet').scrollTop = 0 }
     else if (d.medit) { mpend = []; const m = moments.find(x => x.id === d.medit); md = { id: m.id, place_id: m.place_id || '', happened_on: m.happened_on || '', title: m.title, story: m.story, mine: m['mem_' + who], star: m.star }; mform(); $('sheet').scrollTop = 0 }
     else if ('msave' in d) await msave(b);
     else if (d.mounpend) { mgrab(); mpend.splice(+d.mounpend, 1); mform() }
-    else if ('momdel' in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('再点一次就删除这个回忆', 'Tap again to delete this moment'); return } const ps = photos.filter(f => f.moment_id === md.id && !f.place_id).map(f => f.path); ok(await sb.from('moments').delete().eq('id', md.id)); if (ps.length) await sb.storage.from(C.bucket).remove(ps); await load(); md = null; shut(); draw() }
+    else if ('momdel' in d) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('再点一次就删除这个回忆', 'Tap again to delete this moment'); return } const ps = photos.filter(f => f.moment_id === md.id && !f.place_id).flatMap(f => [f.path, f.thumb].filter(Boolean)); ok(await sb.from('moments').delete().eq('id', md.id)); if (ps.length) await sb.storage.from(C.bucket).remove(ps); await load(); md = null; shut(); draw() }
     else if ('cnew' in d) { cd = { body: '', open_on: '' }; capForm() }
     else if (d.cday) { $('cp-day').value = d.cday }
     else if ('csave' in d) await csave(b);
@@ -872,6 +981,12 @@ document.addEventListener('click', async e => {
     else if ('book' in d) book();
     else if ('since' in d) sinceForm();
     else if ('mail' in d) mailForm();
+    else if ('app' in d) appForm();
+    else if ('install' in d) { installEv?.prompt(); installEv = null; setTimeout(appForm, 1500) }
+    else if ('pushon' in d) await pushOn(b);
+    else if ('pushoff' in d) await pushOff(b);
+    else if ('pushtest' in d) await pushTest();
+    else if ('backup' in d) await backup(b);
     else if ('actlog' in d) actLog();
     else if ('settings' in d) settings();
     else if ('mailsave' in d) { const v = $('mail-to').value.trim(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return $('mailerr').textContent = T('邮箱格式不对。', 'That email address does not look right.'); b.disabled = true; ok(await sb.from('settings').update({ ['email_' + who]: v }).eq('id', 1)); names['email_' + who] = v; shut(); toast(v ? '已保存，有新动态会发邮件给你' : '已关掉邮件提醒', v ? 'Saved. You will get an email when there is something new' : 'Email alerts turned off') }
@@ -903,8 +1018,8 @@ document.addEventListener('click', async e => {
     else if ('pickok' in d) { const c = map.getCenter().wrap(); draft.lat = +c.lat.toFixed(6); draft.lng = +c.lng.toFixed(6); picking(false) }
     else if ('visit' in d) { b.disabled = true; if (p.visited_on) { const empty = moments.filter(m => m.place_id === p.id && !m.story && !m.mem_a && !m.mem_b && !m.star && !m.title && !photos.some(f => f.moment_id === m.id)).map(m => m.id); if (empty.length) await sb.from('moments').delete().in('id', empty) } await patch(p, { visited_on: p.visited_on ? null : today() }) }
     else if ('metoo' in d) { b.disabled = true; await patch(p, { ['liked_' + p.added_by]: true, ['liked_' + who]: true }) }
-    else if (d.delphoto) { if (!sure(b, '再点一次就删除', 'Tap again to delete')) return; const f = photos.find(q => q.id === d.delphoto); ok(await sb.from('photos').delete().eq('id', f.id)); await sb.storage.from(C.bucket).remove([f.path]); photos = photos.filter(q => q !== f); draw(); if (mode === 'moment') mform() }
-    else if ('del' in d) { if (!sure(b, '再点一次，地点和照片都会删除', 'Tap again to delete the place and its photos')) return; const ps = photos.filter(f => f.place_id === p.id).map(f => f.path); ok(await sb.from('places').delete().eq('id', p.id)); if (ps.length) await sb.storage.from(C.bucket).remove(ps); places = places.filter(q => q !== p); photos = photos.filter(f => f.place_id !== p.id); await load().catch(console.warn); shut(); draw() }
+    else if (d.delphoto) { if (!sure(b, '再点一次就删除', 'Tap again to delete')) return; const f = photos.find(q => q.id === d.delphoto); ok(await sb.from('photos').delete().eq('id', f.id)); await sb.storage.from(C.bucket).remove([f.path, f.thumb].filter(Boolean)); photos = photos.filter(q => q !== f); draw(); if (mode === 'moment') mform() }
+    else if ('del' in d) { if (!sure(b, '再点一次，地点和照片都会删除', 'Tap again to delete the place and its photos')) return; const ps = photos.filter(f => f.place_id === p.id).flatMap(f => [f.path, f.thumb].filter(Boolean)); ok(await sb.from('places').delete().eq('id', p.id)); if (ps.length) await sb.storage.from(C.bucket).remove(ps); places = places.filter(q => q !== p); photos = photos.filter(f => f.place_id !== p.id); await load().catch(console.warn); shut(); draw() }
     else if (d.who) { who = d.who; keep.set('who', who); next() }
     else if ('switch' in d) { who = who === 'a' ? 'b' : 'a'; keep.set('who', who); settings() }
     else if ('pw' in d) pwForm();
@@ -940,7 +1055,7 @@ document.addEventListener('submit', async e => {
 function viewer(from) {
   const figs = [...from.closest('.pics').querySelectorAll('figure')].filter(f => f.querySelector('img')), at = figs.indexOf(from.closest('figure'));
   const v = document.createElement('div'); v.id = 'view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', T('查看照片', 'Photo viewer'));
-  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.src)}" alt="${esc(i.alt)}" draggable="false"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
+  v.innerHTML = `<div class="vrow">${figs.map(f => { const i = f.querySelector('img'), a = f.querySelector('figcaption a'); return `<figure><div class="vimg"><img src="${esc(i.dataset.full || i.src)}" alt="${esc(i.alt)}" draggable="false"></div>${a ? `<a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.textContent)}</a>` : ''}</figure>` }).join('')}</div>
 <button class="vx" data-vclose aria-label="关闭 Close">×</button>${figs.length > 1 ? `<button class="vnav vp" data-vgo="-1" aria-label="上一张 Previous">‹</button><button class="vnav vn" data-vgo="1" aria-label="下一张 Next">›</button><p class="vcount" aria-live="polite"></p>` : ''}
 <div class="vzoom"><button data-vz="-1" aria-label="${T('缩小', 'Zoom out')}">−</button><button class="vpct" data-vz="0" aria-label="${T('恢复原样', 'Fit to screen')}">100%</button><button data-vz="1" aria-label="${T('放大', 'Zoom in')}">+</button></div>`;
   document.body.append(v); const row = v.querySelector('.vrow'), n = () => Math.round(row.scrollLeft / row.clientWidth);
