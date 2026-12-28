@@ -157,9 +157,9 @@ async function wikiAll() {                                                // pho
 const cjk = s => /[\u3400-\u9fff]/.test(s || '');
 const km = (a, b, c, d) => { const q = Math.PI / 180, x = (d - b) * q * Math.cos((a + c) / 2 * q), y = (c - a) * q; return 6371 * Math.hypot(x, y) };
 let last = 0;
-async function osm(q, n = 6) {                                            // OpenStreetMap search, at most one a second
+async function osm(q, n = 6, near = false) {                                            // OpenStreetMap search, at most one a second
   const wait = last + 1100 - Date.now(); last = Math.max(Date.now(), last + 1100); if (wait > 0) await new Promise(y => setTimeout(y, wait));
-  return get('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: n, namedetails: 1, extratags: 1, 'accept-language': zh ? 'zh-Hans,zh,en' : 'en' }));
+  return get('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: n, namedetails: 1, extratags: 1, addressdetails: 1, 'accept-language': zh ? 'zh-Hans,zh,en' : 'en', ...(near ? { viewbox: '103.6,1.48,104.1,1.15', bounded: 1 } : {}) }));
 }
 async function links(x) {                                                 // map result -> Wikipedia page names
   x = x || {};
@@ -479,10 +479,13 @@ const radios = (n, v, o) => o.map(([k, a, b]) => `<label><input type="radio" nam
 const box = (k, a, b, area) => `<label class="f"><span>${a} <small>${b}</small></span>${area ? `<textarea id="f-${k}" maxlength="1000">${esc(draft[k])}</textarea>` : `<input id="f-${k}" maxlength="120" value="${esc(draft[k])}">`}</label>`;
 function form(hits = '') {
   mode = 'form'; const d = draft; d.sel ||= d.visited_on ? 'together' : d.kind;
-  $('sheet').innerHTML = `${X}<div class="in"><h2>${d.id ? two('修改地点', 'Edit place') : two('添加地点', 'Add a place')}</h2><br>${d.id ? '' : '<button type="button" class="btn" data-bulk>一次加很多个<small>Add a whole list</small></button><br>'}<form id="pf">
-<label class="f"><span>搜索地点 <small>Search for the place</small></span><span class="row"><input id="f-q" type="search" enterkeyhint="search" value="${esc(d.q || '')}" placeholder="东海岸公园 / East Coast Park"><button type="button" class="btn" data-search>搜索</button></span></label>
+  $('sheet').innerHTML = `${X}<div class="in"><h2>${d.id ? two('修改地点', 'Edit place') : two('添加地点', 'Add a place')}</h2><br><form id="pf">
+<label class="f"><span>找地点 <small>Find the place</small></span><span class="row"><input id="f-q" type="search" enterkeyhint="search" autocomplete="off" value="${esc(d.q || '')}" placeholder="${esc(T('输入地名，或贴上地图链接', 'Type a name, or paste a map link'))}"><button type="button" class="btn" data-search>${T('找', 'Find')}</button></span></label>
 <div class="hits" id="hits">${hits}</div>
-<button type="button" class="btn" data-pick>${d.lat != null ? '✓ 位置已选好，点这里调整<small>Location set. Tap to adjust</small>' : '或者在地图上选位置<small>Or choose it on the map</small>'}</button>
+${d.lat != null ? `<p class="where-ok">✓ ${T('位置已选好', 'Location set')}${d.name_zh || d.name_en ? '：' + esc(T(d.name_zh || d.name_en, d.name_en || d.name_zh)) : ''}</p>` : ''}
+<div class="acts where"><button type="button" class="btn" data-here>📍 我在这里<small>Where I am now</small></button><button type="button" class="btn" data-pick>🗺️ ${d.lat != null ? '在地图上调整<small>Adjust on the map</small>' : '在地图上选<small>Choose on the map</small>'}</button></div>
+${d.id || d.lat != null ? '' : `<p class="src tip">${T('找不到？在 Google 地图或高德地图里找到这个地方，点“分享”→“复制链接”，再贴到上面的框里。', 'Can\'t find it? Find the place in Google Maps or Apple Maps, tap Share, then Copy link, and paste it in the box above.')}</p>`}
+${d.id || d.lat != null ? '' : '<button type="button" class="linkbtn" data-bulk>一次加很多个地点 · Add a whole list</button><div hidden>'}
 ${box('name_zh', '中文名', 'Chinese name')}${box('name_en', '英文名', 'English name')}
 <fieldset class="seg four"><legend>类型 Type</legend>${radios('kind', d.sel, KINDS)}</fieldset>${dateBox('f-visited_on', d.sel === 'together', d.visited_on)}
 <fieldset class="seg"><legend>谁加的 Added by</legend>${radios('added_by', d.added_by, [['a', nm('a')], ['b', nm('b')]])}</fieldset>
@@ -491,25 +494,60 @@ ${box('why_zh', '为什么喜欢或想去', 'Why', 1)}${box('todo_zh', '想做�
 
 ${box('why_en', '为什么（英文）', 'Why (in English)', 1)}${box('todo_en', '想做什么（英文）', 'What to do (in English)', 1)}
 ${box('about_zh', '介绍（中文）', 'Leave empty to use Wikipedia', 1)}${box('about_en', '介绍（英文）', 'Description in English', 1)}</div></details>
-<p class="bad" id="ferr" role="alert"></p><button class="btn go">保存<small>Save</small></button></form></div>`;
-  openSheet();
+${d.id || d.lat != null ? '' : '</div>'}<p class="bad" id="ferr" role="alert"></p>${d.id || d.lat != null ? '<button class="btn go">保存<small>Save</small></button>' : ''}</form></div>`;
+  openSheet(); if (!d.id && d.lat == null && !hits && !matchMedia('(hover:none)').matches) setTimeout(() => $('f-q')?.focus(), 300);
 }
 function grab() {
   if (!$('pf')) return; for (const k of F) draft[k] = $('f-' + k).value.trim();
   draft.q = $('f-q').value.trim(); 
   const r = n => document.querySelector(`input[name=${n}]:checked`)?.value; draft.sel = r('kind'); if (draft.sel !== 'together') draft.kind = draft.sel; draft.visited_on = draft.sel === 'together' ? $('f-visited_on').value || NODATE : null; draft.added_by = r('added_by'); draft.again = { true: true, false: false }[r('again')] ?? null;
 }
-let found = [];
-async function search() {
-  grab(); const q = draft.q; if (!q) return; $('hits').textContent = T('正在搜索…', 'Searching…'); found = [];
-  try { found = await osm(q) } catch (x) { console.warn(x) }
-  if (!found.length) { const o = (await lookup([q]))[0]; if (o.lat != null) found = [{ ready: o, name: T(o.name_zh || o.name_en, o.name_en || o.name_zh), display_name: (W('zh', o.wiki_zh) || W('en', o.wiki_en))?.text || '' }] }
-  if (!$('hits')) return;
-  $('hits').innerHTML = found.length ? found.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.name || h.display_name.split(',')[0])}<small>${esc(h.display_name)}</small></button>`).join('') : T('没找到。换个名字试试，或者在地图上选。', 'Nothing found. Try another name, or choose it on the map.');
+let found = [], sRun = 0, sTimer;
+const tools = async (body) => { const { data, error } = await sb.functions.invoke('ourmap-tools', { body }); if (error || data?.error) throw error || Error(data.error); return data };
+const trCache = new Map(); try { for (const [k, v] of Object.entries(JSON.parse(keep.get('tr1') || '{}'))) trCache.set(k, v) } catch {}
+async function tr(text, to) {                                          // Chinese <-> English, remembered on this phone
+  text = String(text || '').trim(); if (!text) return ''; const k = to + ':' + text; if (trCache.has(k)) return trCache.get(k);
+  const t = (await tools({ do: 'tr', text, to })).text || ''; if (t) { trCache.set(k, t); keep.set('tr1', JSON.stringify(Object.fromEntries([...trCache].slice(-400)))) } return t;
 }
+const addr = h => { const a = h.address || {}; return [a.road && (a.house_number ? a.house_number + ' ' : '') + a.road, a.suburb || a.neighbourhood || a.quarter, a.city || a.town || a.state, a.country].filter(Boolean).filter((x, i, l) => l.indexOf(x) === i).slice(0, 3).join(', ') || h.display_name };
+async function search(auto) {
+  grab(); const q = draft.q, run = ++sRun, live = () => run === sRun && mode === 'form' && $('hits');
+  if (!q) { $('hits').innerHTML = ''; return } if (auto && q.length < 2) return;
+  $('hits').innerHTML = `<p class="src">${T('正在找…', 'Searching…')}</p>`; found = [];
+  const show = (more = '') => { if (!live()) return; const mine = places.filter(p => [p.name_zh, p.name_en].some(n => n && q.length > 1 && n.toLowerCase().includes(q.toLowerCase()))).slice(0, 3);
+    $('hits').innerHTML = mine.map(p => `<button type="button" class="mine" data-open="${p.id}">✓ ${esc(T(p.name_zh || p.name_en, p.name_en || p.name_zh))}<small>${T('已经在我们的地图上，点开看看', 'Already on our map. Tap to open')}</small></button>`).join('')
+      + found.map((h, i) => `<button type="button" data-hit="${i}">${esc(h.title)}<small>${esc(h.sub)}</small></button>`).join('') + more };
+  const add = (list, near) => { for (const h of list) { if (found.some(x => Math.abs(x.lat - h.lat) < 2e-4 && Math.abs(x.lng - h.lon) < 2e-4)) continue; const n = h.namedetails || {}; found.push({ ...h, lat: +h.lat, lng: +h.lon, title: (zh ? n['name:zh-Hans'] || n['name:zh'] : n['name:en']) || n.name || h.name || h.display_name.split(',')[0], sub: (near ? '🇸🇬 ' : '') + addr(h) }) } };
+  try {
+    if (/https?:\/\//i.test(q)) {                                       // a pasted map link
+      $('hits').innerHTML = `<p class="src">${T('正在读这个地图链接…', 'Reading the map link…')}</p>`;
+      const w = await tools({ do: 'where', text: q }); if (!live()) return;
+      if (w.lat != null) return choose({ ready: { lat: w.lat, lng: w.lng, name_zh: cjk(w.name) ? w.name : '', name_en: !cjk(w.name) ? w.name || '' : '', wiki_zh: '', wiki_en: '' } });
+      if (!w.name) { $('hits').innerHTML = `<p class="src">${T('这个链接里没有找到位置。试试直接输入地名。', 'No location found in this link. Try typing the name.')}</p>`; return }
+      draft.q = w.name; $('f-q').value = w.name; return search();
+    }
+    add(await osm(q, 5, true), true); show(`<p class="src">${T('还在找更多…', 'Finding more…')}</p>`);
+    if (found.length < 3) { add(await osm(q, 5)); show() }
+    if (found.length < 2 && cjk(q)) { const en = await tr(q, 'en').catch(() => ''); if (en && live()) { add(await osm(en, 5, true), true); if (found.length < 2) add(await osm(en, 5)) } }
+    if (!found.length) { const o = (await lookup([q]))[0]; if (o.lat != null) found.push({ ready: o, lat: o.lat, lng: o.lng, title: T(o.name_zh || o.name_en, o.name_en || o.name_zh), sub: ((W('zh', o.wiki_zh) || W('en', o.wiki_en))?.text || '').slice(0, 80) }) }
+  } catch (x) { console.warn(x) }
+  if (!live()) return;
+  show(found.length ? '' : `<p class="src">${T('没找到。可以试试：换个写法、用英文名、贴上 Google 地图的链接，或者点“在地图上选”。', 'Nothing found. Try another spelling or the English name, paste a Google Maps link, or choose it on the map.')}</p>`);
+}
+async function hereNow(b) {                                               // the spot she is standing on
+  if (!navigator.geolocation) return toast('这台手机不能定位。', 'This phone cannot share its location.');
+  grab(); b.disabled = true; b.innerHTML = T('正在定位…', 'Finding you…');
+  navigator.geolocation.getCurrentPosition(async p => {
+    const d = draft; d.lat = +p.coords.latitude.toFixed(6); d.lng = +p.coords.longitude.toFixed(6);
+    try { const h = await get('https://nominatim.openstreetmap.org/reverse?' + new URLSearchParams({ lat: d.lat, lon: d.lng, format: 'jsonv2', zoom: 18, namedetails: 1, 'accept-language': 'zh-Hans,zh,en' })); const n = h?.namedetails || {};
+      if (h?.name) { d.name_zh ||= n['name:zh-Hans'] || n['name:zh'] || (cjk(n.name) ? n.name : ''); d.name_en ||= n['name:en'] || (!cjk(n.name) ? n.name : '') } } catch (x) { console.warn(x) }
+    if (mode === 'form') form(); toast('位置已选好，写上名字就可以保存', 'Location set. Add a name and save');
+  }, () => { b.disabled = false; b.innerHTML = '📍 我在这里<small>Where I am now</small>'; toast('没能定位。请在手机设置里允许这个网页使用位置。', 'Could not get your location. Allow location for this page in your phone settings.') }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+
 async function choose(h) {
   grab(); const d = draft;
-  if (h.ready) { const o = h.ready; for (const k of ['lat', 'lng', 'wiki_zh', 'wiki_en']) d[k] = o[k]; d.name_zh = o.name_zh || d.name_zh; d.name_en = o.name_en || d.name_en; return form() }
+  if (h.ready) { const o = h.ready; for (const k of ['lat', 'lng', 'wiki_zh', 'wiki_en']) d[k] = o[k]; d.name_zh = o.name_zh || d.name_zh || (cjk(d.q) && !/https?:/.test(d.q) ? d.q : ''); d.name_en = o.name_en || d.name_en || (!cjk(d.q) && !/https?:/.test(d.q) ? d.q : ''); return form() }
   const n = h.namedetails || {};
   d.lat = +h.lat; d.lng = +h.lon;
   d.name_zh = n['name:zh-Hans'] || n['name:zh'] || (cjk(n.name) ? n.name : '') || (cjk(d.q) ? d.q : d.name_zh);
@@ -528,7 +566,10 @@ async function save(e) {
   e.preventDefault(); grab(); const d = draft, er = (a, b) => $('ferr').textContent = T(a, b);
   if (!d.name_zh && !d.name_en) return er('请写上地点的名字。', 'Please give the place a name.');
   if (d.lat == null) return er('请先搜索地点，或在地图上选位置。', 'Please search for the place or choose it on the map.');
-  const b = e.target.querySelector('.go'); b.disabled = true; await autoWiki(d);
+  const b = e.target.querySelector('.go'); b.disabled = true; b.innerHTML = T('正在保存…', 'Saving…');
+  const pairs = [['name_zh', 'name_en'], ['why_zh', 'why_en'], ['todo_zh', 'todo_en']];
+  await Promise.all(pairs.map(async ([z, en]) => { try { if (d[z] && !d[en]) d[en] = await tr(d[z], 'en'); else if (d[en] && !d[z]) d[z] = await tr(d[en], 'zh') } catch (x) { console.warn(x) } }));
+  await autoWiki(d);
   const v = { kind: d.kind, added_by: d.added_by, again: d.again, visited_on: d.visited_on, lat: d.lat, lng: d.lng, wiki_zh: d.wiki_zh, wiki_en: d.wiki_en, liked_a: d.liked_a, liked_b: d.liked_b };
   for (const k of F) v[k] = d[k]; if (d.kind === 'like') v['liked_' + d.added_by] = true; else if (d.kind !== 'been') v.liked_a = v.liked_b = false;
   try {
@@ -663,7 +704,7 @@ function chat() {
     lastDay = d; lastBy = m.from_who;
     const u = m.path && urls.get(m.path)?.url, r = rich(m.body);
     const media = !m.path ? '' : !u ? `<p class="src">${T('文件加载中…', 'Loading the file…')}</p>` : isVid(m) ? `<video src="${esc(u)}" controls playsinline preload="metadata"></video>` : `<figure><img src="${esc(u)}" alt="${esc(T('照片', 'Photo'))}" loading="lazy"></figure>`;
-    return `${sep}<li class="${me ? 'me' : 'you'}${first ? ' first' : ''}">${first && !me ? `<span class="by">${esc(nm(m.from_who))}</span>` : ''}${media}${r.html ? `<p>${r.html}</p>` : ''}${r.yt}<span class="tm">${esc(hm(m.created_at))}${me && m.read_at ? ' · ' + T('已读', 'Read') : ''}${me ? ` · <button class="del" data-mdel="${m.id}">${T('删除', 'Delete')}</button>` : ''}</span></li>`;
+    return `${sep}<li class="${me ? 'me' : 'you'}${first ? ' first' : ''}" data-trbox>${first && !me ? `<span class="by">${esc(nm(m.from_who))}</span>` : ''}${media}${r.html ? `<p data-trsrc>${r.html}</p>` : ''}${r.yt}<span class="tm">${m.body ? '<button class="trbtn" data-tr>翻译</button> · ' : ''}${esc(hm(m.created_at))}${me && m.read_at ? ' · ' + T('已读', 'Read') : ''}${me ? ` · <button class="del" data-mdel="${m.id}">${T('删除', 'Delete')}</button>` : ''}</span></li>`;
   }).join('');
   const chips = pend.map((f, i) => `<span class="pend">${f.type.startsWith('video/') ? '🎬' : '🖼️'} ${esc(f.name.slice(0, 24))}<button data-unpend="${i}" aria-label="${T('移除', 'Remove')}">×</button></span>`).join('');
   $('sheet').innerHTML = `${X}<div class="in"><h2>${esc(T(`和${nm(other())}的留言`, `Messages with ${nm(other())}`))}</h2>
@@ -726,7 +767,8 @@ const mPics = m => photos.filter(f => urls.has(f.path) && (f.moment_id === m.id 
 const byDay = (a, b) => (b.happened_on || '0').localeCompare(a.happened_on || '0') || b.created_at.localeCompare(a.created_at);
 const dayLabel = m => (m.star ? '⭐ ' : '') + (m.happened_on ? esc(fmtDay(m.happened_on)) : T('日期未填', 'Date not set'));
 const media = (f, del) => isVid(f) ? `<figure class="vid"><video src="${esc(urls.get(f.path).url)}" controls playsinline preload="metadata"></video>${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除视频', 'Delete video')}</button></figcaption>` : ''}</figure>` : `<figure><img src="${esc(little(f))}" data-full="${esc(big(f))}" alt="${esc(T('我们的照片', 'Our photo'))}" loading="lazy"><img class="bgblur" src="${esc(little(f))}" alt="" aria-hidden="true">${del ? `<figcaption><button data-delphoto="${f.id}">${T('删除照片', 'Delete photo')}</button></figcaption>` : ''}</figure>`;
-const memBox = (k, t) => t ? `<div class="mem mem-${k}"><b>${esc(T(`${nm(k)}的记忆`, `${nm(k)} remembers`))}</b><p>${esc(t)}</p></div>` : '';
+const trBtn = '<button class="trbtn" data-tr>翻译 · Translate</button>';
+const memBox = (k, t) => t ? `<div class="mem mem-${k}" data-trbox><b>${esc(T(`${nm(k)}的记忆`, `${nm(k)} remembers`))}</b><p data-trsrc>${esc(t)}</p>${trBtn}</div>` : '';
 function momentCard(m) {
   const p = mPlace(m), ps = mPics(m), st = mStory(m), o = other();
   return `<article class="mo${m.star ? ' star' : ''}" id="m-${m.id}">
@@ -1012,6 +1054,8 @@ document.addEventListener('click', async e => {
     else if ('copyask' in d) { if (await copy(askText(asking.q))) toast('已复制，可以粘贴到任何 AI', 'Copied. Paste it into any AI'); else toast('复制不了，请用“问 Claude”。', "Couldn't copy. Use Ask Claude instead.") }
     else if (d.try) { $('aq').value = d.try; askRun() }
     else if ('search' in d) search();
+    else if ('here' in d) hereNow(b);
+    else if ('tr' in d) { const box = b.closest('[data-trbox]'), src = box?.querySelector('[data-trsrc]'); if (!src) return; const old = box.querySelector('.trout'); if (old) { old.remove(); return } const t = src.textContent.trim(); b.disabled = true; try { const out = await tr(t, cjk(t) ? 'en' : 'zh'); const p = document.createElement('p'); p.className = 'trout'; p.textContent = out; src.after(p) } catch (x) { toast('翻译暂时用不了，请稍后再试。', 'Translation is not available right now. Try again later.') } b.disabled = false }
     else if (d.hit) choose(found[d.hit]);
     else if ('pick' in d) { grab(); if (map) picking(true); else toast('地图还没打开。', 'The map has not loaded yet.') }
     else if ('pickno' in d) picking(false);
@@ -1113,6 +1157,7 @@ function viewer(from) {
 const shutView = () => $('view')?.remove();
 document.addEventListener('click', e => { const i = e.target.closest('#sheet .pics figure > img, #story .pics figure > img'); if (i) viewer(i.closest('figure').querySelector('img:not(.bgblur)')) });
 document.addEventListener('keydown', e => { const v = $('view'); if (!v) return; if (e.key === 'Escape') { e.stopImmediatePropagation(); shutView() } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') v.querySelector(`[data-vgo="${e.key === 'ArrowRight' ? 1 : -1}"]`)?.click() }, true);
+document.addEventListener('input', e => { if (e.target.id === 'f-q') { clearTimeout(sTimer); const v = e.target.value; sTimer = setTimeout(() => search(true), /https?:\/\//i.test(v) ? 200 : 800) } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'f-q') { e.preventDefault(); search() } if (e.key === 'Escape' && mode && $('pick').hidden) shut() });
 document.addEventListener('change', e => { if (e.target.id === 'mo-file' && e.target.files.length) mupload([...e.target.files]); if (e.target.id === 'm-file' && e.target.files.length) { pend = [...pend, ...e.target.files].slice(0, 10); chat(); $('m-text')?.focus() } if (e.target.id === 'file' && e.target.files.length) upload([...e.target.files]); if (/^(b-)?kind$/.test(e.target.name)) e.target.closest('form').querySelector('.when').hidden = e.target.value !== 'together'; if (e.target.dataset.brow) { const y = $('sheet').scrollTop; bulk.rows[+e.target.dataset.brow].on = e.target.checked; bulkForm(); $('sheet').scrollTop = y } });
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 60000); setInterval(() => mode === 'chat' && refresh(), 15000);

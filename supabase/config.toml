@@ -10,3 +10,6 @@ verify_jwt = false
 
 [functions.ourmap-push]
 verify_jwt = false
+
+[functions.ourmap-tools]
+verify_jwt = false
